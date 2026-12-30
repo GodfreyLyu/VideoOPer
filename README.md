@@ -94,4 +94,4 @@ ruff format
 
 ## License
 
-Not chosen yet.
+[MIT](LICENSE), copyright GodfreyLyu.
