@@ -14,7 +14,7 @@ class IdentityDrift:
     to_start: np.ndarray
     to_previous: np.ndarray
     drops: list
-    decline: float
+    decline: float | None
 
     @property
     def lowest(self):
@@ -29,6 +29,12 @@ def smooth(values):
 def start_vector(vectors):
     middle = np.median(vectors[:WINDOW], 0)
     return middle / np.linalg.norm(middle)
+
+
+def similarity_to_start_of_angle(vectors, groups):
+    groups = np.asarray(groups)
+    starts = {group: start_vector(vectors[groups == group]) for group in set(groups)}
+    return np.array([vector @ starts[group] for vector, group in zip(vectors, groups, strict=True)])
 
 
 def similarity_to_previous(vectors):
@@ -55,9 +61,12 @@ def measure_decline(values, drops):
     return max(0.0, float(total) - sum(size for _, size in drops))
 
 
-def measure_drift(times, vectors):
-    if len(vectors) < 2 * WINDOW:
+def measure_drift(times, vectors, groups):
+    if not len(vectors):
         return None
-    times, to_start = np.asarray(times, float), vectors @ start_vector(vectors)
+    times, to_start = np.asarray(times, float), similarity_to_start_of_angle(vectors, groups)
+    to_previous = similarity_to_previous(vectors)
+    if len(vectors) < 2 * WINDOW:
+        return IdentityDrift(times, to_start, to_previous, [], None)
     drops = find_drops(times, to_start)
-    return IdentityDrift(times, to_start, similarity_to_previous(vectors), drops, measure_decline(to_start, drops))
+    return IdentityDrift(times, to_start, to_previous, drops, measure_decline(to_start, drops))

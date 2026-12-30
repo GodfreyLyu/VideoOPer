@@ -81,6 +81,7 @@ def measure_cheek_lines(picture, outline, lips, turn):
 class AlignedFace:
     identity = None
     identity_similarity = None
+    identity_compared_at_angle = False
 
     def __init__(self, path, landmarks, seconds=0):
         placement = FacePlacement(landmarks)
@@ -88,6 +89,7 @@ class AlignedFace:
         self.path = Path(path)
         self.seconds = seconds
         self.box = landmarks["box"]
+        self.scale = placement.scale
         self.picture = placement.move_picture(cv2.imread(str(path)))
         self.eye_distance = placement.eye_distance
         self.turn = (nose[0] - EYES_CENTER[0]) / EYES_TO_MOUTH

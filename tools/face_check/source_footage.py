@@ -47,8 +47,16 @@ def spread_out(faces, count):
     return [faces[i] for i in sorted(set(np.linspace(0, len(faces) - 1, count).round().astype(int)))]
 
 
+def extract_source_frames(source, clip_interval, folder):
+    start, end = map(source.time_for, clip_interval)
+    files, times, _ = extract_frames(source.path, Path(folder) / "source", start, end)
+    if not files:
+        raise Stop(f"no frames could be read from the source between {start:.2f} and {end:.2f} s")
+    return files, times
+
+
 def pair_with_source_faces(faces, source, clip_interval, folder):
-    files, times, _ = extract_frames(source.path, Path(folder) / "source", *map(source.time_for, clip_interval))
+    files, times = extract_source_frames(source, clip_interval, folder)
     chosen = spread_out(faces, MOST_SKIN_FRAMES)
     nearest = [int(np.abs(times - source.time_for(face.seconds)).argmin()) for face in chosen]
     numbers = sorted(set(nearest))

@@ -59,8 +59,12 @@ def fake_features(numbers_for_each_call):
     return mock.patch("face_check.likeness.compute_image_features", compute)
 
 
-def face_row(size=120, score=0.95):
-    return [10, 10, size, size, *[0] * 10, score]
+def face_row(size=200, score=0.95, left=260, top=330):
+    return [left, top, size, size, *[0] * 10, score]
+
+
+def scaled_landmarks(landmarks, factor):
+    return {name: value if name == "conf" else (np.array(value) * factor).tolist() for name, value in landmarks.items()}
 
 
 class FakeFaceDetector:

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -14,6 +15,20 @@ BROW_INSET = 6
 FINE_BLUR = 1.0
 COARSE_BLUR = 4.0
 TINY = 1e-3
+MOST_DETAIL_DIFFERENCE = 1.15
+
+
+class TextureRatio(NamedTuple):
+    combined: float
+    detail: float
+    fine_share: float
+
+
+class AreaTexture(NamedTuple):
+    frames: int
+    combined: float | None
+    detail: float | None
+    fine_share: float | None
 
 
 def cheek_area(face):
@@ -38,6 +53,15 @@ def gray_picture(face):
     return cv2.cvtColor(face.picture, cv2.COLOR_BGR2GRAY).astype(np.float32)
 
 
+def detail_kept_in_alignment(face):
+    return min(1.0, 1 / face.scale)
+
+
+def have_similar_detail(face, source_face):
+    kept = sorted((detail_kept_in_alignment(face), detail_kept_in_alignment(source_face)))
+    return kept[1] / kept[0] <= MOST_DETAIL_DIFFERENCE
+
+
 def measure_texture(gray, area):
     slightly_blurred = cv2.GaussianBlur(gray, (0, 0), FINE_BLUR)
     fine = gray - slightly_blurred
@@ -50,8 +74,8 @@ def measure_texture(gray, area):
 def texture_ratio(gray, area, source_gray, source_area):
     if area.sum() < FEWEST_CHEEK_PIXELS or source_area.sum() < FEWEST_CHEEK_PIXELS:
         return None
-    ratios = (measure_texture(gray, area) + TINY) / (measure_texture(source_gray, source_area) + TINY)
-    return float(np.sqrt(ratios.prod()))
+    detail, fine_share = (measure_texture(gray, area) + TINY) / (measure_texture(source_gray, source_area) + TINY)
+    return TextureRatio(float(np.sqrt(detail * fine_share)), float(detail), float(fine_share))
 
 
 def compare_skin(face, source_face):
@@ -60,15 +84,17 @@ def compare_skin(face, source_face):
     return {name: texture_ratio(gray, areas[name], source_gray, source_areas[name]) for name in SKIN_AREAS}
 
 
-def summarize_ratios(values):
-    known = [value for value in values if value is not None]
-    return len(known), median_or_none(known)
+def summarize_ratios(ratios):
+    known = [ratio for ratio in ratios if ratio is not None]
+    medians = [median_or_none([getattr(ratio, measure) for ratio in known]) for measure in TextureRatio._fields]
+    return AreaTexture(len(known), *medians)
 
 
 @dataclass
 class SkinCheck:
     source: object
     comparisons: list
+    uneven_pairs: int = 0
 
     @property
     def by_area(self):
@@ -77,4 +103,6 @@ class SkinCheck:
 
 def compare_skin_with_source(faces, source, clip_interval, folder):
     pairs = pair_with_source_faces(faces, source, clip_interval, folder)
-    return SkinCheck(source, [(face, source_face, compare_skin(face, source_face)) for face, source_face in pairs])
+    even = [(face, source_face) for face, source_face in pairs if have_similar_detail(face, source_face)]
+    comparisons = [(face, source_face, compare_skin(face, source_face)) for face, source_face in even]
+    return SkinCheck(source, comparisons, len(pairs) - len(even))

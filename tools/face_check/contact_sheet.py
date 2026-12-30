@@ -32,7 +32,9 @@ def crop_face(face, size):
 
 
 def describe_scores(face):
-    if face.is_front_view:
+    if face.identity_similarity is not None:
+        text = f"SFace {face.identity_similarity:.2f}"
+    elif face.is_front_view:
         text = f"portrait {face.similarity:.2f}"
     elif face.same_angle_similarity:
         text = f"same angle {face.same_angle_similarity:.2f}"

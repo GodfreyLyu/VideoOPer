@@ -48,6 +48,13 @@ def ranked(faces, measure, least=None):
     return [i for i in np.argsort(-values) if least is None or values[i] > least]
 
 
+def least_alike(faces):
+    judged_by_identity = [i for i, face in enumerate(faces) if face.identity_compared_at_angle]
+    if judged_by_identity:
+        return sorted(judged_by_identity, key=lambda i: faces[i].identity_similarity)
+    return [i for i in ranked(faces, lambda face: -face.similarity) if faces[i].is_front_view]
+
+
 def choose_frames(faces):
     choice = FrameChoice(faces)
     speaking = [i for i, face in enumerate(faces) if face.is_speaking]
@@ -56,8 +63,7 @@ def choose_frames(faces):
     choice.take(ranked(faces, turning_away, LEAST_TURN), "turning", 2)
     choice.take(ranked(faces, lambda face: face.down, LOOKING_DOWN), "looking down", 2)
     choice.take(ranked(faces, lambda face: face.cheek_lines or 0, DEEP_LINES), "cheek lines", 2)
-    least_alike = [i for i in ranked(faces, lambda face: -face.similarity) if faces[i].is_front_view]
-    choice.take(least_alike, "least alike", 1)
+    choice.take(least_alike(faces), "least alike", 1)
     for count in (5, 9, 17, 33):
         choice.take([int(i) for i in np.linspace(0, len(faces) - 1, count)], "sample", MOST_FRAMES)
     return choice.in_time_order()

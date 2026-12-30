@@ -37,12 +37,21 @@ def create_face_recognizer(path):
     return cv2.FaceRecognizerSF.create(str(path), "")
 
 
+def load_model(create, name):
+    path = model_path(name)
+    try:
+        return create(path)
+    except cv2.error as error:
+        raise Stop(
+            f"cannot load the face model {path}. Use the ONNX file named in docs/config.md from the OpenCV model zoo"
+        ) from error
+
+
 def load_identity_models():
     if not SETTINGS["detector"] or not SETTINGS["recognizer"]:
         return None
     return IdentityModels(
-        create_face_detector(model_path("detector")),
-        create_face_recognizer(model_path("recognizer")),
+        load_model(create_face_detector, "detector"), load_model(create_face_recognizer, "recognizer")
     )
 
 

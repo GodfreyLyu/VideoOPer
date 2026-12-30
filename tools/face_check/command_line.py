@@ -6,11 +6,10 @@ from pathlib import Path
 from face_check.angle_bank import load_bank, make_bank, parse_bank_ranges
 from face_check.contact_sheet import write_contact_sheet
 from face_check.face_finder import extract_frames, find_faces
-from face_check.face_identity import check_identity
+from face_check.face_json import describe_check, describe_identity, describe_skin
 from face_check.frame_choice import choose_frames, choose_images
 from face_check.likeness import score_likeness
 from face_check.report import clip_report, image_report
-from face_check.face_json import describe_check, describe_identity, describe_skin
 from face_check.skin_texture import compare_skin_with_source
 from face_check.source_footage import open_source_footage
 from face_check.verdicts import judge_clip, judge_identity, judge_images, judge_skin, summarize_faces
@@ -113,22 +112,21 @@ def find_faces_in_clip(path, start, end, folder):
     return FaceCheck([path], False, interval, len(files), faces)
 
 
-def judge_and_write_report_lines(check, scores, identity, skin):
+def notes_and_report_lines(check, scores, identity, skin):
     if check.are_images:
         notes = judge_images(check.faces)
         return notes, image_report(check.faces, notes, identity)
-    notes = judge_clip(scores) + judge_identity(identity) + judge_skin(skin)
+    notes = judge_identity(identity) + judge_clip(scores) + judge_skin(skin)
     return notes, clip_report(check.inputs[0].name, check.frame_count, scores, notes, identity, skin)
 
 
 def score_and_report(check, portraits, source, folder, out):
     references, bank = find_reference_faces(portraits), load_bank()
-    score_likeness(check.faces, references, bank)
-    identity = check_identity(check.faces, references + bank, check.are_images)
+    identity = score_likeness(check.faces, references, bank, check.are_images)
     skin = compare_skin_with_source(check.faces, source, check.interval, folder) if source else None
     chosen = choose_images(check.faces) if check.are_images else choose_frames(check.faces)
     scores = summarize_faces(check.faces)
-    notes, lines = judge_and_write_report_lines(check, scores, identity, skin)
+    notes, lines = notes_and_report_lines(check, scores, identity, skin)
     out.mkdir(parents=True)
     write_contact_sheet(out / "sheet.jpg", chosen, references[0], check.inputs[0].stem, check.are_images)
     result = describe_check(check, scores, notes, chosen)
