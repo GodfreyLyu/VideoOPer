@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from face_check.aligned_face import SIZE
+from face_check.face_identity import check_identity
 from vision.apple_vision import compute_image_features
 
 SAME_POSE = 1.5
@@ -50,8 +51,13 @@ def find_closest_angle(face, features, bank, bank_features):
     return bank[closest], float(bank_features[closest] @ features)
 
 
-def score_likeness(faces, references, bank):
+def score_portrait_features(faces, references, bank):
     face_features, reference_features, bank_features = map(compute_face_features, (faces, references, bank))
     for face, features in zip(faces, face_features, strict=True):
         face.similarity = float((reference_features @ features).max())
         face.closest_angle, face.same_angle_similarity = find_closest_angle(face, features, bank, bank_features)
+
+
+def score_likeness(faces, references, bank, are_images):
+    score_portrait_features(faces, references, bank)
+    return check_identity(faces, references + bank, are_images)

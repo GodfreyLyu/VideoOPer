@@ -27,6 +27,13 @@ Environment variables: `VIDEOOPER_ROOT` sets the project folder, `FF` the FFmpeg
 | `like`, `unlike` | `0.93`, `0.90` | Front views below `like` need a close look, below `unlike` it is probably another face |
 | `same_angle` | `0.86` | Threshold for side views and lowered heads |
 | `mark` | `2.8` | Threshold for dark cheek lines while speaking |
+| `identity.detector`, `identity.recognizer` | empty | The YuNet face detector and the SFace face recognizer, `face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx` from the [OpenCV model zoo](https://github.com/opencv/opencv_zoo). A path in the project or an absolute path. Without them the identity check is skipped and the report says so |
+| `identity.same` | `0.363` | SFace similarity below which it is probably another person. It is the threshold OpenCV gives for SFace |
+| `identity.least_score`, `identity.smallest_face` | `0.9`, `80` | Faces that YuNet is less sure of, or that are narrower than this many pixels, are left out of the identity check. `0.9` is the usual YuNet setting, and SFace works on faces of 112 pixels |
+| `identity.drop`, `identity.decline` | `0.15`, `0.10` | How far the SFace similarity to the start of the clip may fall within a few frames (a sudden change) or slowly over the clip (drift) |
+| `skin.smooth`, `skin.rough` | `0.6`, `1.6` | Skin texture against the source at the same moments. Below `smooth` the skin may look waxy, above `rough` it shows more lines or noise |
+
+The `identity` and `skin` thresholds have not been calibrated on real clips yet. Look at a few clips before you trust them.
 
 ## Color match: `color_match`
 

@@ -31,6 +31,16 @@ DEFAULTS = {
         "unlike": 0.90,
         "same_angle": 0.86,
         "mark": 2.8,
+        "identity": {
+            "detector": None,
+            "recognizer": None,
+            "same": 0.363,
+            "least_score": 0.9,
+            "smallest_face": 80,
+            "drop": 0.15,
+            "decline": 0.10,
+        },
+        "skin": {"smooth": 0.6, "rough": 1.6},
     },
     "qc": {
         "lag_s": 0.10,
