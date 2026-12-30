@@ -26,6 +26,13 @@ def ffmpeg_program():
         return shutil.which("ffmpeg") or "ffmpeg"
 
 
+@cache
+def ffmpeg_version():
+    """Asks FFmpeg for the first line of its version, which names the release."""
+    output = call_ffmpeg("-version").stdout.decode(errors="replace")
+    return output.splitlines()[0] if output else ""
+
+
 def call_ffmpeg(*arguments):
     """Runs FFmpeg and returns the finished process, also when FFmpeg reports an error."""
     command = [ffmpeg_program(), "-hide_banner", "-nostdin", *map(str, arguments)]
@@ -110,7 +117,21 @@ def read_frame_time(time, time_base):
     return None if time == "NOPTS" else int(time) * time_base
 
 
+def file_version(path):
+    details = Path(path).stat()
+    return str(Path(path).resolve()), details.st_mtime_ns, details.st_size
+
+
 def list_frame_times(path):
+    return list(frame_times_of_version(file_version(path)))
+
+
+@cache
+def frame_times_of_version(version):
+    return tuple(decode_frame_times(version[0]))
+
+
+def decode_frame_times(path):
     """Lets FFmpeg decode the picture and report the time of every frame it delivers, in that order."""
     report = ("-map", "0:v:0", "-fps_mode", "passthrough", "-vf", "showinfo=checksum=0", "-f", "null", "-")
     process = call_ffmpeg("-copyts", "-i", path, *report)

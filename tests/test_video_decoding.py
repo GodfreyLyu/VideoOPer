@@ -1,4 +1,6 @@
+import re
 import subprocess
+from unittest import mock
 
 import numpy as np
 
@@ -7,6 +9,7 @@ import support
 from shared.ffmpeg import ffmpeg_program, list_frame_times, probe_media, run_ffmpeg
 from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH, read_canvas_picture
 from shared.video_colors import BT709_TAGS, RGB_TO_BT709, conversion_options, to_rgb
+from shared import video_decoding
 from shared.video_decoding import SEEK_MARGIN, decode_frames, decode_pictures
 
 BAR_COLORS = [[235, 235, 235], [235, 235, 16], [16, 235, 235], [16, 235, 16], [235, 16, 235], [235, 16, 16]]
@@ -147,10 +150,40 @@ class SeekingTest(support.TemporaryFolderTest):
         self.assertTrue(np.array_equal(frames[0][1], self.decode(50, 50)[0][1]))
 
     def test_counts_frames_when_seeking_misses_the_frame(self):
-        between = [self.times[59] + share / 24 for share in (0.25, 0.5, 0.75)]
-        missing_frame = [*self.times[:59], *between, *self.times[62:]]
-        frames = self.decode(60, 60, missing_frame)
+        frames = self.decode(60, 60, self.times_missing_frame(60))
         self.assertTrue(np.array_equal(frames[0][1], self.decode(60, 60)[0][1]))
+
+    def decode_recording_commands(self, first_frame, last_frame, frame_times):
+        with mock.patch.object(video_decoding.subprocess, "Popen", wraps=subprocess.Popen) as started:
+            frames = self.decode(first_frame, last_frame, frame_times)
+        return frames, [call.args[0] for call in started.call_args_list]
+
+    def frames_decoded_by(self, command):
+        """Lets FFmpeg repeat a decoding command and report how many frames it decoded."""
+        verbose = [command[0], "-v", "verbose", *command[3:-3], "-f", "null", "-"]
+        messages = subprocess.run(verbose, capture_output=True).stderr.decode()
+        return int(re.search(r"(\d+) frames decoded", messages)[1])
+
+    def times_missing_frame(self, frame):
+        between = [self.times[frame - 1] + share / 24 for share in (0.25, 0.5, 0.75)]
+        return [*self.times[: frame - 1], *between, *self.times[frame + 2 :]]
+
+    def test_gives_up_soon_when_seeking_misses(self):
+        self.use(encode_test_pattern(self.folder / "long.mp4", "-g", "30", seconds=30))
+        for last_frame in (60, None):
+            video_decoding.FILES_WHERE_SEEKING_MISSED.clear()
+            frames, commands = self.decode_recording_commands(60, last_frame, self.times_missing_frame(60))
+            self.assertTrue(np.array_equal(frames[0][1], self.decode(60, 60)[0][1]))
+            self.assertIn("-ss", commands[0])
+            self.assertLess(self.frames_decoded_by(commands[0]), 5 * 24)
+            self.assertEqual(len(commands), 2)
+
+    def test_does_not_try_seeking_again_where_it_missed(self):
+        self.decode(60, 60, self.times_missing_frame(60))
+        frames, commands = self.decode_recording_commands(90, 90, self.times)
+        self.assertEqual(len(commands), 1)
+        self.assertNotIn("-ss", commands[0])
+        self.assertEqual(frames[0][0], 90)
 
     def test_gives_nothing_after_the_last_frame(self):
         self.assertEqual(self.decode(144, 150), [])

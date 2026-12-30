@@ -8,7 +8,7 @@ import numpy as np
 
 import support
 
-from shared import python_environment
+from shared import ffmpeg, python_environment
 from shared.ffmpeg import (
     decode_and_count_frames,
     list_frame_times,
@@ -93,6 +93,17 @@ class FfmpegTest(support.TemporaryFolderTest, support.StopTest):
         clip = support.PROJECT_FOLDER / support.small_clip()
         self.assertEqual(len(list_frame_times(clip)), 48)
         self.assertEqual(decode_and_count_frames(clip), (48, True))
+
+    def test_lists_the_frame_times_of_an_unchanged_clip_once(self):
+        clip = self.folder / "listed.mp4"
+        clip.write_bytes((support.PROJECT_FOLDER / support.small_clip()).read_bytes())
+        with mock.patch("shared.ffmpeg.decode_frame_times", wraps=ffmpeg.decode_frame_times) as decode:
+            first = list_frame_times(clip)
+            self.assertEqual(list_frame_times(clip), first)
+            self.assertEqual(decode.call_count, 1)
+            os.utime(clip, ns=(1, 1))
+            self.assertEqual(list_frame_times(clip), first)
+            self.assertEqual(decode.call_count, 2)
 
     def test_notices_a_damaged_clip(self):
         clip = support.PROJECT_FOLDER / support.small_clip()

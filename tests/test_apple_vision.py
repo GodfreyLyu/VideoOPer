@@ -50,3 +50,5 @@ class RawFramesTest(support.TemporaryFolderTest):
         self.assertNotEqual(people_locator.cache_file("clip two"), first)
         with mock.patch("platform.mac_ver", return_value=("99.0", ("", "", ""), "")):
             self.assertNotEqual(people_locator.cache_file("clip one"), first)
+        with mock.patch.object(people_locator, "ffmpeg_version", return_value="ffmpeg version 99.0"):
+            self.assertNotEqual(people_locator.cache_file("clip one"), first)

@@ -4,6 +4,7 @@ import os
 import platform
 from pathlib import Path
 
+from shared.ffmpeg import ffmpeg_program, ffmpeg_version
 from shared.project_config import TOOLS_FOLDER
 from vision.apple_vision import SOURCE
 from vision.vision_pipe import VisionPipe
@@ -12,7 +13,8 @@ PEOPLE_CACHE = Path(os.environ.get("VIDEOOPER_PEOPLE_CACHE") or TOOLS_FOLDER / "
 
 
 def cache_file(description):
-    text = "\n".join([description, SOURCE.read_text(encoding="utf-8"), platform.mac_ver()[0]])
+    system = [platform.mac_ver()[0], ffmpeg_program(), ffmpeg_version()]
+    text = "\n".join([description, SOURCE.read_text(encoding="utf-8"), *system])
     return PEOPLE_CACHE / f"{hashlib.sha256(text.encode()).hexdigest()}.json"
 
 

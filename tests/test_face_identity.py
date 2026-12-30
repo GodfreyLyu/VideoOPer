@@ -179,6 +179,14 @@ class CheckIdentityTest(support.TemporaryFolderTest):
         self.assertFalse(any(face.identity_compared_at_angle for face in faces))
         self.assertEqual(judge_identity(identity), [])
 
+    def test_sums_up_only_angles_with_references(self):
+        front = [posed_face(number) for number in range(1, 5)]
+        turned = [posed_face(number, front=False, turn=0.3) for number in range(5, 13)]
+        similarities = {0: 1.0, **dict.fromkeys(range(1, 5), 0.9), **dict.fromkeys(range(5, 13), 0.2)}
+        identity = self.check(front + turned, [posed_face(0)], lambda _: [face_row()], similarities)
+        self.assertAlmostEqual(identity.similarity, 0.9, 5)
+        self.assertEqual(identity.frames, 12)
+
     def test_skips_when_no_reference_shows_a_clear_face(self):
         def no_face_in_reference(picture):
             return [] if picture[0, 0, 0] == 0 else [face_row()]
@@ -229,6 +237,22 @@ class IdentityDriftTest(support.unittest.TestCase):
         self.assertEqual(drift.drops, [])
         self.assertAlmostEqual(drift.decline, 0.0)
         self.assertEqual(judge_drift(drift), [])
+
+    def slow_decline_seen_at(self, groups):
+        times = np.arange(len(groups)) / 24
+        return measure_drift(times, vectors_at_angles(np.linspace(0, angle_for_similarity(0.55), len(groups))), groups)
+
+    def test_finds_a_decline_when_the_head_turns_at_the_end(self):
+        drift = self.slow_decline_seen_at(["front"] * 72 + ["turned right"] * 24)
+        self.assertEqual(drift.drops, [])
+        self.assertGreater(drift.decline, 0.2)
+        self.assertIn("drifts away", " ".join(judge_drift(drift)))
+
+    def test_does_not_take_turning_back_for_a_sudden_change(self):
+        drift = self.slow_decline_seen_at(["front"] * 48 + ["turned right"] * 24 + ["front"] * 24)
+        self.assertEqual(drift.drops, [])
+        self.assertGreater(drift.decline, 0.4)
+        self.assertNotIn("changes suddenly", " ".join(judge_drift(drift)))
 
     def test_ignores_a_single_odd_frame(self):
         angles = np.zeros(len(TIMES))

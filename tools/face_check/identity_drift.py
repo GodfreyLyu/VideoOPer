@@ -32,7 +32,6 @@ def start_vector(vectors):
 
 
 def similarity_to_start_of_angle(vectors, groups):
-    groups = np.asarray(groups)
     starts = {group: start_vector(vectors[groups == group]) for group in set(groups)}
     return np.array([vector @ starts[group] for vector, group in zip(vectors, groups, strict=True)])
 
@@ -56,17 +55,33 @@ def find_drops(times, values):
     return [(float(times[run[len(run) // 2] + WINDOW]), float(-steps[run].min())) for run in runs]
 
 
+def find_drops_in_group(times, values, groups, group):
+    runs = split_into_runs(np.flatnonzero(groups == group))
+    return [drop for run in runs for drop in find_drops(times[run], values[run])]
+
+
 def measure_decline(values, drops):
     total = np.median(values[:WINDOW]) - np.median(values[-WINDOW:])
     return max(0.0, float(total) - sum(size for _, size in drops))
 
 
+def groups_with_enough_frames(groups):
+    return [group for group in sorted(set(groups)) if np.count_nonzero(groups == group) >= 2 * WINDOW]
+
+
+def measure_changes(times, to_start, groups):
+    judged = groups_with_enough_frames(groups)
+    if not judged:
+        return [], None
+    drops = {group: find_drops_in_group(times, to_start, groups, group) for group in judged}
+    decline = max(measure_decline(to_start[groups == group], drops[group]) for group in judged)
+    return sorted(drop for found in drops.values() for drop in found), decline
+
+
 def measure_drift(times, vectors, groups):
     if not len(vectors):
         return None
-    times, to_start = np.asarray(times, float), similarity_to_start_of_angle(vectors, groups)
-    to_previous = similarity_to_previous(vectors)
-    if len(vectors) < 2 * WINDOW:
-        return IdentityDrift(times, to_start, to_previous, [], None)
-    drops = find_drops(times, to_start)
-    return IdentityDrift(times, to_start, to_previous, drops, measure_decline(to_start, drops))
+    times, groups = np.asarray(times, float), np.asarray(groups)
+    to_start = similarity_to_start_of_angle(vectors, groups)
+    drops, decline = measure_changes(times, to_start, groups)
+    return IdentityDrift(times, to_start, similarity_to_previous(vectors), drops, decline)

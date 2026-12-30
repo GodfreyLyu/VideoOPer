@@ -155,12 +155,19 @@ def is_moved(line):
     return line.mouth is not None and line.mouth.moved_seconds is not None
 
 
-def keep_overlapping_moves_in_place(lines, voice, film_samples):
+def first_overlapping_move(lines):
     for index, line in enumerate(lines):
         neighbour = overlapping_neighbour(lines, index) if is_moved(line) else None
         if neighbour:
-            reason = f"moving it would overlap {neighbour.name}"
-            lines[index] = place_line_unmoved(voice[index], film_samples, line.mouth, reason)
+            return index, neighbour
+    return None
+
+
+def keep_overlapping_moves_in_place(lines, voice, film_samples):
+    while found := first_overlapping_move(lines):
+        index, neighbour = found
+        reason = f"moving it would overlap {neighbour.name}"
+        lines[index] = place_line_unmoved(voice[index], film_samples, lines[index].mouth, reason)
     return lines
 
 

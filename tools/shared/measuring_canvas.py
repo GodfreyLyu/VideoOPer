@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-from shared.ffmpeg import ffmpeg_program, probe_media, run_ffmpeg
+from shared.ffmpeg import probe_media, run_ffmpeg
 from shared.files import sha256_of
 from shared.video_colors import to_rgb
 from shared.video_decoding import decode_pictures
@@ -42,7 +42,7 @@ class CanvasVideo:
         return dict(zip(frames, self.decode([select_frames(frames)]), strict=True))
 
     def description(self):
-        settings = [self.canvas, *self.resample, *self.input_options, *self.output_options, ffmpeg_program()]
+        settings = [self.canvas, *self.resample, *self.input_options, *self.output_options]
         return " ".join([sha256_of(self.path), *map(str, settings)])
 
 

@@ -310,6 +310,37 @@ class LineOverlapTest(support.TemporaryFolderTest):
         self.assertAlmostEqual(line.audible_seconds[0], 0.3, delta=0.01)
 
 
+class OverlapChainTest(support.TemporaryFolderTest):
+    def prepare_chain(self):
+        file, _ = write_voice("voice_for_mouth.wav", 0)
+        first_sound, last_sound = place_line(
+            {"name": "A", "text": "t", "file": file, "at": 0}, 40 * SAMPLE_RATE
+        ).audible_seconds
+        starts = [0.5]
+        for gap in (0.1, 0.1, 2):
+            starts.append(starts[-1] + last_sound - first_sound + gap)
+        voice = [
+            {"name": name, "text": "text", "file": file, "at": at, "follow_mouth": name != "C"}
+            for name, at in zip("ABCD", starts, strict=True)
+        ]
+        film = SimpleNamespace(seconds=40, config={"voice": voice})
+        moves = [MouthAlignment(late_seconds=-moved, moved_seconds=moved) for moved in (0.2, 0.2, -0.2)]
+        with mock.patch("film_join.dialogue.align_line_to_mouth", side_effect=moves):
+            return {line.name: line for line in prepare_dialogue(film).lines}
+
+    def test_puts_back_a_line_whose_neighbour_was_put_back(self):
+        lines = self.prepare_chain()
+        self.assertIsNone(lines["B"].mouth.moved_seconds)
+        self.assertEqual(lines["B"].mouth.reason, "moving it would overlap C")
+        self.assertIsNone(lines["A"].mouth.moved_seconds)
+        self.assertEqual(lines["A"].mouth.reason, "moving it would overlap B")
+        self.assertAlmostEqual(lines["A"].audible_seconds[0], 0.5, delta=0.01)
+
+    def test_keeps_a_move_that_has_room(self):
+        lines = self.prepare_chain()
+        self.assertEqual(lines["D"].mouth.moved_seconds, -0.2)
+
+
 class MovedPiecesTest(support.TemporaryFolderTest):
     def test_moves_every_piece_of_a_line(self):
         file, _ = write_voice("voice_for_mouth.wav", 0)

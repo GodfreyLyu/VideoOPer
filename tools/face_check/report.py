@@ -44,14 +44,20 @@ def describe_angles(by_angle):
     return ", ".join(describe_angle(group, score) for group, score in by_angle.items())
 
 
+def frames_with_references(by_angle):
+    return sum(score.frames for score in by_angle.values() if score.has_references)
+
+
 def identity_rows(identity):
     if identity.skipped:
         return []
-    found = f"{number_or_none(identity.similarity, 2)} ({counted(identity.frames, 'frame')})"
+    judged = counted(frames_with_references(identity.by_angle), "frame")
+    found = f"{number_or_none(identity.similarity, 2)} ({judged} at angles with references)"
     angles = describe_angles(identity.by_angle)
     return [
         f"| Identity against the references, SFace | {found}{', ' + angles if angles else ''} "
-        f"| Below {IDENTITY_SAME} it is probably another person. Each angle is compared with references at that angle |",
+        f"| Below {IDENTITY_SAME} it is probably another person. Each angle is compared with references at that angle, "
+        "angles without one are shown but not judged |",
         *drift_rows(identity.drift),
     ]
 

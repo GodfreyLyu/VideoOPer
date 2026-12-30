@@ -26,7 +26,7 @@ def is_another_identity(face):
 
 
 def is_doubtful(face, is_image):
-    if face.identity_similarity is not None:
+    if face.identity_compared_at_angle:
         return is_another_identity(face)
     return face.is_front_view and face.similarity < (LIKE if is_image else UNLIKE)
 

@@ -108,7 +108,7 @@ def summarize_identity(faces, references, are_images):
     vectors = np.array([face.identity for face in found])
     times, groups = [face.seconds for face in found], [angle_group(face) for face in found]
     drift = None if are_images else measure_drift(times, vectors, groups)
-    similarity = median_or_none([face.identity_similarity for face in found])
+    similarity = median_or_none([face.identity_similarity for face in found if face.identity_compared_at_angle])
     return IdentityScores(None, len(found), similarity, score_by_angle(found, references), drift)
 
 

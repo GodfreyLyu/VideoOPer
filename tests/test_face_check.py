@@ -15,7 +15,7 @@ from face_check.angle_bank import parse_bank_ranges, pick_different_angles
 from face_check.face_finder import choose_frame_rate, choose_interval, find_faces
 from face_check.frame_choice import MOST_FRAMES, choose_frames
 from face_check.likeness import find_closest_angle
-from face_check.verdicts import judge_clip, judge_image, judge_images, summarize_faces
+from face_check.verdicts import is_doubtful, judge_clip, judge_image, judge_images, summarize_faces
 from fake_faces import draw_portrait, face_landmarks, face_row, fake_features, fake_identity_models, fake_landmarks
 from shared.project_config import CONFIG
 
@@ -165,6 +165,15 @@ class VerdictTest(support.unittest.TestCase):
         faces = [scored_face(similarity=0.85, identity=0.7), scored_face(identity=0.2), scored_face(similarity=0.85)]
         self.assertEqual(len(judge_images(faces)), 2)
 
+    def test_falls_back_to_the_portrait_without_a_reference_at_that_angle(self):
+        face = scored_face(similarity=0.2, identity=0.9, at_angle=False)
+        self.assertEqual(
+            judge_images([face]),
+            ["image 0.0, face.png: SFace has no reference at this angle; portrait features: may be another face"],
+        )
+        self.assertTrue(is_doubtful(face, is_image=False))
+        self.assertFalse(is_doubtful(scored_face(similarity=0.2, identity=0.9), is_image=False))
+
 
 class AngleBankTest(support.unittest.TestCase):
     def test_reads_ranges_from_the_command(self):
@@ -245,7 +254,9 @@ class CommandTest(support.TemporaryFolderTest, support.StopTest):
         self.assertEqual((identity["frames"], identity["similarity"]), (48, 1))
         self.assertEqual((identity["drift"]["drops"], len(identity["drift"]["to_start"])), ([], 48))
         self.assertEqual(identity["by_angle"], {"front": {"frames": 48, "similarity": 1, "has_references": True}})
-        self.assertIn("| Identity against the references, SFace | 1.00 (48 frames), front 1.00", report)
+        self.assertIn(
+            "| Identity against the references, SFace | 1.00 (48 frames at angles with references), front 1.00", report
+        )
         self.assertIn("Identity over time", report)
         self.assertEqual(self.read_result()["per_frame"][0]["id"], 1)
 

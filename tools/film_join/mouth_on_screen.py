@@ -5,7 +5,6 @@ import numpy as np
 
 from film_join.film_size import HEIGHT, WIDTH
 from film_join.frame_plan import part_number_at
-from shared.ffmpeg import ffmpeg_program
 from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH
 from shared.mouth_opening import mouth_opening_per_frame, smooth_mouth_opening
 from vision.people_locator import PeopleLocator
@@ -35,7 +34,7 @@ def small_pictures(film, part, clip_frames):
 
 def pictures_description(part, clip_frames):
     adjustments = {item: part.settings.get(item) for item in ("trim", "move", "scale")}
-    settings = [part.sha256, sorted(set(clip_frames)), adjustments, [WIDTH, HEIGHT], PICTURE_SIZE, ffmpeg_program()]
+    settings = [part.sha256, sorted(set(clip_frames)), adjustments, [WIDTH, HEIGHT], PICTURE_SIZE]
     return "mouth on screen " + json.dumps(settings)
 
 
