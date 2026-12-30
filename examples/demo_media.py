@@ -7,6 +7,7 @@ import numpy as np
 from shared.errors import Stop
 from shared.ffmpeg import ffmpeg_program
 from shared.sound import SAMPLE_RATE
+from shared.video_colors import BT709_TAGS, RGB_TO_BT709
 
 WIDTH, HEIGHT = 720, 1280
 
@@ -59,11 +60,9 @@ def frame_times(start, end, frame_rate):
 def start_encoder(path, frame_rate):
     """Starts FFmpeg, which reads raw frames from its standard input."""
     raw_frames = ("-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}", "-r", str(frame_rate))
-    to_video_colors = ("-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p")
     encoding = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "16")
-    color_tags = ("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709")
     command = [ffmpeg_program(), "-v", "error", "-y", *raw_frames, "-i", "pipe:0"]
-    return subprocess.Popen([*command, *to_video_colors, *encoding, *color_tags, str(path)], stdin=subprocess.PIPE)
+    return subprocess.Popen([*command, "-vf", RGB_TO_BT709, *encoding, *BT709_TAGS, str(path)], stdin=subprocess.PIPE)
 
 
 def draw_frame(number, source_second, background, grain, skin):

@@ -1,6 +1,6 @@
 import numpy as np
 
-from shared.wording import counted
+from shared.wording import counted, late_or_early
 
 NEEDS_EYES = (
     "Still needs eyes: number of fingers, fused fingers, whether contact looks real, and the age and likeness "
@@ -75,6 +75,16 @@ def describe_size(position):
     return [f"- The person is about {position['person_scale']:.2f} times the size in the source"]
 
 
+def describe_lips(lips):
+    if "not_compared" in lips:
+        return f"- Lips: not compared, {lips['not_compared']}"
+    if "still" in lips:
+        return f"- Lips: **{lips['still']}**"
+    lag = lips["lag_s"]
+    timing = "at the same time" if abs(lag) < 0.005 else late_or_early(lag, lips["lag_at_search_limit"])
+    return f"- Lips: opening and closing of the mouth match the source by {lips['match']:.2f}, {timing}"
+
+
 def describe_stability(stability):
     brightness = np.mean(stability["brightness_change_start_to_end_pct"])
     return (
@@ -105,6 +115,7 @@ def report_lines(clip_name, result, is_stretched):
     if has_source:
         lines += [describe_timing(result["timing"]), describe_position(result["position"])]
         lines += describe_size(result["position"])
+        lines.append(describe_lips(result["lips"]))
     lines.append(describe_stability(result["steady"]))
     if "match" in result:
         lines.append(describe_background(result["match"]))

@@ -16,6 +16,7 @@ PROJECT_FOLDER = SCRATCH / "project"
 PROJECT_FOLDER.mkdir()
 atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
 os.environ["VIDEOOPER_ROOT"] = str(PROJECT_FOLDER)
+os.environ["VIDEOOPER_PEOPLE_CACHE"] = str(SCRATCH / "people_cache")
 sys.path.insert(0, str(TOOLS_FOLDER))
 
 needs_apple_vision = unittest.skipUnless(

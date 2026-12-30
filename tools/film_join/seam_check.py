@@ -3,6 +3,8 @@ from itertools import pairwise
 import cv2
 import numpy as np
 
+from film_join.film_size import THUMBNAIL_SIZE
+
 SUSPECT_BRIGHTNESS = 2
 SUSPECT_SHIFT = 6
 SUSPECT_STEP = 3
@@ -10,7 +12,7 @@ MEASURING_SIZE = (360, 640)
 MEASURED_COLUMNS = slice(60, 320)
 UPPER_ROWS, MIDDLE_ROWS = slice(50, 270), slice(290, 450)
 FRAMES_AROUND = 12
-WHOLE_THUMBNAIL = [0, 0, 180, 320]
+WHOLE_THUMBNAIL = [0, 0, *THUMBNAIL_SIZE]
 
 
 def frame_steps(thumbnails):

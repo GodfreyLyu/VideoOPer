@@ -2,7 +2,7 @@ import csv
 
 from film_join.dialogue import write_dialogue_wav
 from shared.errors import Stop
-from shared.ffmpeg import count_stored_frames, decodes_without_errors, run_ffmpeg
+from shared.ffmpeg import decode_and_count_frames, run_ffmpeg
 from shared.files import sha256_of, write_json
 from shared.project_config import path_in_project
 from shared.wording import counted
@@ -24,8 +24,8 @@ def write_preview(file, picture, dialogue_file, start, seconds):
 
 
 def check_picture_is_complete(picture, expected):
-    frames = count_stored_frames(picture)
-    if frames != expected or not decodes_without_errors(picture):
+    frames, decodes_cleanly = decode_and_count_frames(picture)
+    if frames != expected or not decodes_cleanly:
         raise Stop(f"the joined picture is incomplete: {counted(frames, 'frame')}, {expected} expected")
 
 
@@ -37,9 +37,17 @@ def picture_row(film, part):
     return "picture", part.name, part.file, round(start, 3), round(end, 3), note
 
 
+def mouth_note(line):
+    if not line.mouth:
+        return ""
+    if line.mouth.moved_seconds is None:
+        return f"watch the lips: {line.mouth.reason}"
+    return f"moved {line.mouth.moved_seconds:+.3f} s to follow the mouth"
+
+
 def dialogue_row(line):
     start, end = line.audible_seconds
-    return "dialogue", line.name, line.text, round(start, 3), round(end, 3), ""
+    return "dialogue", line.name, line.text, round(start, 3), round(end, 3), mouth_note(line)
 
 
 def write_timeline(file, film, lines):
@@ -91,19 +99,25 @@ def describe_part(part):
     }
 
 
-def write_join_record(folder, film, film_file, seams, lip_syncs, loudness, warnings):
+def describe_mouth_alignments(lines):
+    return {line.name: line.mouth.as_json() for line in lines if line.mouth}
+
+
+def write_join_record(folder, job, seams):
+    film, loudness = job.film, job.dialogue.loudness
     write_json(
         folder / "join.json",
         {
-            "film": path_in_project(film_file),
-            "film_sha256": sha256_of(film_file),
+            "film": path_in_project(job.file),
+            "film_sha256": sha256_of(job.file),
             "picture_sha256": sha256_of(folder / "Picture.mp4"),
             "frames": film.frame_count,
             "fps": film.fps,
             "parts": [describe_part(part) for part in film.parts],
             "joins": seams,
-            "lips": {name: sync and sync.as_json() for name, sync in lip_syncs.items()},
+            "lips": {name: sync and sync.as_json() for name, sync in job.lip_syncs.items()},
+            "mouth": describe_mouth_alignments(job.dialogue.lines),
             "dialogue_level": loudness and [loudness.integrated, loudness.peak],
-            "warnings": warnings,
+            "warnings": job.warnings,
         },
     )

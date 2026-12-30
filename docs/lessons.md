@@ -23,7 +23,7 @@ These come from making a few short episodes. Most of them were only tried once o
 
 ## Color
 
-- If a picture looks green and dark, check the color matrix first. Video without a BT.709 label may be converted as BT.601.
+- If a picture looks green and dark, check the color matrix first. Video without a BT.709 label may be converted as BT.601. The tools here read video without color labels as BT.709 with limited range, follow the labels when there are some, and label everything they write as BT.709.
 - Solve the color of all clips together and encode once. Grading each clip before joining encodes it one extra time.
 
 ## Process

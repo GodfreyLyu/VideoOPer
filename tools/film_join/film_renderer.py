@@ -27,10 +27,10 @@ class RenderedFrames:
 
 
 class ClipReader:
-    def __init__(self, film, part):
+    def __init__(self, film, part, first_frame):
         self.part = part
-        self.frames = film.decode(part)
-        self.number = -1
+        self.frames = film.decode(part, first_frame)
+        self.number = first_frame - 1
         self.picture = None
 
     def read(self, clip_frame):
@@ -56,7 +56,7 @@ class FrameComposer:
 
     def read(self, part_number, clip_frame):
         if part_number not in self.readers:
-            self.readers[part_number] = ClipReader(self.film, self.film.parts[part_number])
+            self.readers[part_number] = ClipReader(self.film, self.film.parts[part_number], clip_frame)
         return self.readers[part_number].read(clip_frame)
 
     def close_readers(self, before=None):

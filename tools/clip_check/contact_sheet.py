@@ -3,7 +3,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image
 
-from clip_check.clip_frames import HEIGHT, WIDTH, WRISTS, visible
+from clip_check.clip_frames import WRISTS, visible
+from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH
 from shared.project_config import CONFIG
 from shared.sheet_drawing import (
     QUIET,
@@ -83,8 +84,8 @@ def choose_moments(events, duration):
 
 
 def crop_around(picture, center_x, center_y, width, height, size):
-    left = min(max(0, center_x - width / 2), WIDTH - width)
-    top = min(max(0, center_y - height / 2), HEIGHT - height)
+    left = min(max(0, center_x - width / 2), CANVAS_WIDTH - width)
+    top = min(max(0, center_y - height / 2), CANVAS_HEIGHT - height)
     return crop_and_resize(picture, left, top, width, height, size)
 
 
@@ -140,7 +141,7 @@ class ContactSheet:
             left, top, right, bottom = self.hand_area
             return (left + right) / 2, (top + bottom) / 2, 440
         center_x, center_y = wrists.mean(0)
-        return center_x, center_y, min(WIDTH, max(440, np.ptp(wrists[:, 0]) + 260))
+        return center_x, center_y, min(CANVAS_WIDTH, max(440, np.ptp(wrists[:, 0]) + 260))
 
     def draw_hands(self, left, top, seconds):
         center_x, center_y, width = self.hands_to_show(seconds)
@@ -154,7 +155,7 @@ class ContactSheet:
 
     def draw_faces(self, left, top, seconds):
         x, y, size = self.clip.head_near(seconds)
-        side = min(WIDTH, max(220, size * 1.8))
+        side = min(CANVAS_WIDTH, max(220, size * 1.8))
         face_size = (FACE_HEIGHT - GAP, FACE_HEIGHT - GAP)
         face = crop_around(self.clip.picture_at(seconds), x, y, side, side, face_size)
         self.image.paste(face, (left + GAP // 2, top))
@@ -172,6 +173,8 @@ class ContactSheet:
 
 def write_contact_sheet(file, clip, source, hand_area, events, source_start, title, reference_face):
     moments = choose_moments(events, clip.duration)
+    for frames in (clip, source) if source else (clip,):
+        frames.keep_pictures_at([moment.seconds for moment in moments])
     sheet = ContactSheet(clip, source, hand_area, source_start)
     sheet.draw_legend(title)
     if reference_face:

@@ -4,13 +4,11 @@ import numpy as np
 from color_match.color_masks import accent_mask, skin_mask
 from color_match.color_space import hue_angle, split_luma_chroma
 from shared.errors import Stop
-from shared.ffmpeg import run_ffmpeg
+from shared.measuring_canvas import QUARTER_CANVAS_SIZE, read_canvas_picture
 from shared.missing_values import missing_values_allowed
 from shared.project_config import PROJECT_FOLDER
 
-WIDTH, HEIGHT = 720, 1280
-SMALL_SIZE = (180, 320)
-SMALL_HEIGHT = 320
+SMALL_HEIGHT = QUARTER_CANVAS_SIZE[1]
 FEWEST_PIXELS = 60
 SURELY_INSIDE = 0.8
 IMAGE_TYPES = (".png", ".jpg", ".jpeg")
@@ -18,7 +16,7 @@ SECONDS_AROUND_REFERENCE = (-0.6, -0.3, 0, 0.3, 0.6)
 
 
 def shrink(picture):
-    return cv2.resize(picture, SMALL_SIZE, interpolation=cv2.INTER_AREA)
+    return cv2.resize(picture, QUARTER_CANVAS_SIZE, interpolation=cv2.INTER_AREA)
 
 
 def patch_key(name):
@@ -60,17 +58,6 @@ def average_colors(measurements):
         return {item: np.nanmean([colors[item] for colors in measurements], 0) for item in measurements[0]}
 
 
-def read_picture(path, seconds=None):
-    """Lets FFmpeg decode one frame to 720x1280 RGB, or returns None when there is no frame."""
-    seek = () if seconds is None else ("-ss", seconds)
-    colors = "" if seconds is None else ":in_color_matrix=bt709:in_range=tv"
-    filters = f"scale={WIDTH}:{HEIGHT}{colors},format=rgb24"
-    pixels = run_ffmpeg(*seek, "-i", path, "-frames:v", 1, "-vf", filters, "-f", "rawvideo", "-")
-    if len(pixels) != WIDTH * HEIGHT * 3:
-        return None
-    return np.frombuffer(pixels, np.uint8).reshape(HEIGHT, WIDTH, 3)
-
-
 def split_reference(reference):
     path, at, seconds = str(reference).rpartition("@")
     return (path, float(seconds or 0)) if at else (str(reference), 0.0)
@@ -78,9 +65,9 @@ def split_reference(reference):
 
 def read_reference_pictures(path, seconds):
     if path.suffix.lower() in IMAGE_TYPES:
-        pictures = [read_picture(path)]
+        pictures = [read_canvas_picture(path)]
     else:
-        pictures = [read_picture(path, max(0, seconds + offset)) for offset in SECONDS_AROUND_REFERENCE]
+        pictures = [read_canvas_picture(path, max(0, seconds + offset)) for offset in SECONDS_AROUND_REFERENCE]
     return [picture for picture in pictures if picture is not None]
 
 

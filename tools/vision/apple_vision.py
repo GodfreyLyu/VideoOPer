@@ -27,9 +27,13 @@ def compile_program():
     os.replace(unfinished, PROGRAM)
 
 
+def vision_is_available():
+    return sys.platform == "darwin" and bool(shutil.which("swiftc"))
+
+
 @cache
 def vision_program():
-    if sys.platform != "darwin" or not shutil.which("swiftc"):
+    if not vision_is_available():
         raise Stop(
             "hands, faces and bodies are located with Apple's Vision framework, which needs macOS "
             "and the Xcode command line tools (xcode-select --install)"
@@ -39,13 +43,17 @@ def vision_program():
     return str(PROGRAM)
 
 
+def read_descriptions(output, count):
+    lines = output.decode().splitlines()
+    if len(lines) != count:
+        raise Stop("the locator returned the wrong number of lines")
+    return [json.loads(line) for line in lines]
+
+
 def describe_images(what, images):
     """Runs Apple Vision once over all images and returns one description per image."""
     command = [vision_program(), what, *map(str, images)]
-    lines = subprocess.run(command, capture_output=True, text=True).stdout.splitlines()
-    if len(lines) != len(images):
-        raise Stop("the locator returned the wrong number of lines")
-    return [json.loads(line) for line in lines]
+    return read_descriptions(subprocess.run(command, capture_output=True).stdout, len(images))
 
 
 def locate_people(images):

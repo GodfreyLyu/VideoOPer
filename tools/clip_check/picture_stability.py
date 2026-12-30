@@ -20,7 +20,7 @@ def background_brightness(clip):
     pixels = clip.half_size[:, ::4, ::4].astype(np.float32)
     change = pixels.std(0).mean(-1)
     still = change <= np.percentile(change, 40)
-    return pixels[:, still].mean(1)[:, ::-1]
+    return pixels[:, still].mean(1)
 
 
 def distance_from_local_median(values, reach):

@@ -12,11 +12,12 @@ import support
 
 from episode_pack import shared_records
 from episode_pack.delivery import Delivery, Picture, Source
-from episode_pack.delivery_folder import DeliveryFolder
+from episode_pack.delivery_folder import COMPARISON, DeliveryFolder
 from episode_pack.dialogue_tracks import Dialogue, load_dialogue
 from episode_pack.exports import write_subtitles, write_timeline
 from episode_pack.handoff_update import place_packing_record
-from episode_pack.input_checks import count_opening_frames, load_picture, load_source
+from episode_pack.comparison_video import export_comparison
+from episode_pack.input_checks import check_picture_colors, count_opening_frames, load_picture, load_source
 from episode_pack.manifest_update import replace_file_records, update_key_files, update_totals
 from episode_pack.pack_config import file_in_project, read_pack_config
 from episode_pack.project_files import collect_project_files
@@ -24,11 +25,20 @@ from episode_pack.project_zip import find_tool_files
 from episode_pack.subtitles import Cue, read_subtitles, subtitle_file_text, timecode
 from episode_pack.verification import compare_sound_with_dialogue
 from episode_pack.video_exports import export_silent_film
-from shared.ffmpeg import probe_media
+from shared.ffmpeg import probe_media, run_ffmpeg
 from shared.sound import SAMPLE_RATE, write_stereo_wav
+from shared.video_colors import to_rgb
+from shared.video_decoding import decode_pictures
 
 FILM_SECONDS = 2
 START, END = "<!-- pack EP01 start -->", "<!-- pack EP01 end -->"
+UNTAGGED = {"range": None, "matrix": None, "primaries": None, "transfer": None}
+UNTAGGED_VIDEO = {"pix": "yuv420p", "colors": UNTAGGED}
+RUST = [192, 48, 32]
+UNTAGGED_BT709 = (
+    "format=rgb24,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+    "setparams=range=unknown:colorspace=unknown:color_primaries=unknown:color_trc=unknown"
+)
 
 
 def tone_track(start, end, seconds=FILM_SECONDS, volume=8000):
@@ -65,7 +75,7 @@ def pack_config(**changes):
 
 
 def film_picture():
-    return Picture(Path("picture.mp4"), 24.0, FILM_SECONDS * 24, False)
+    return Picture(Path("picture.mp4"), 24.0, FILM_SECONDS * 24, False, UNTAGGED_VIDEO)
 
 
 class SubtitlesTest(support.TemporaryFolderTest, support.StopTest):
@@ -175,6 +185,15 @@ class PictureTest(support.StopTest):
     def test_refuses_another_size(self):
         self.assert_stops("must be 720x1280 H.264", load_picture, pack_config(picture=support.small_clip()))
 
+    def test_needs_bt709_colors(self):
+        for matrix, color_range in (("bt709", "tv"), (None, None), ("bt709", None)):
+            check_picture_colors(UNTAGGED | {"matrix": matrix, "range": color_range})
+        bt601 = UNTAGGED | {"matrix": "bt470bg", "range": "tv"}
+        self.assert_stops("BT.709 colors with limited range, not bt470bg", check_picture_colors, bt601)
+        self.assert_stops(
+            "not bt709 with pc range", check_picture_colors, UNTAGGED | {"matrix": "bt709", "range": "pc"}
+        )
+
     def test_checks_the_length_of_the_opening(self):
         self.assertEqual(count_opening_frames(pack_config(opening_s=0.5), film_picture()), 12)
         self.assert_stops("longer than the film", count_opening_frames, pack_config(opening_s=2), film_picture())
@@ -190,6 +209,22 @@ class ExportTest(support.TemporaryFolderTest, support.StopTest):
         folder = DeliveryFolder(self.folder, config.episode, config.phase)
         folder.create()
         return Delivery(config, folder, picture, 12, load_dialogue(config, picture), None, [])
+
+    def rust_clip(self, name):
+        path = self.folder / name
+        run_ffmpeg("-f", "lavfi", "-i", "color=c=0xC03020:s=90x160:r=24:d=2", "-vf", UNTAGGED_BT709, path)
+        return path
+
+    def test_shows_untagged_clips_in_bt709_colors_side_by_side(self):
+        picture_path, source_path = self.rust_clip("film.mp4"), self.rust_clip("source.mp4")
+        delivery = self.delivery(Picture(picture_path, 24.0, 48, False, probe_media(picture_path)["video"]))
+        delivery.source = Source(source_path, 0, 0, probe_media(source_path)["video"])
+        export_comparison(delivery)
+        comparison = delivery.folder.video(COMPARISON)
+        filters = ["select=eq(n\\,30)", to_rgb(probe_media(comparison)["video"])]
+        picture = list(decode_pictures(comparison, (1080, 1030), filters))[0]
+        for left in (270, 810):
+            self.assertLessEqual(abs(picture[550, left].astype(int) - RUST).max(), 4, left)
 
     def test_makes_subtitles_from_the_lines(self):
         delivery = self.delivery()
@@ -222,7 +257,7 @@ class ExportTest(support.TemporaryFolderTest, support.StopTest):
 
     def test_removes_the_sound_of_the_picture(self):
         path = support.PROJECT_FOLDER / support.small_clip("sound.mp4", sound=True)
-        delivery = self.delivery(Picture(path, 24.0, 48, True))
+        delivery = self.delivery(Picture(path, 24.0, 48, True, UNTAGGED_VIDEO))
         export_silent_film(delivery)
         self.assertEqual(probe_media(delivery.folder.video("Clean"))["sound_streams"], 0)
 
@@ -239,8 +274,8 @@ class ProjectFilesTest(support.StopTest):
 
     def collect(self, *patterns):
         config = pack_config(project_files=list(patterns))
-        picture = Picture(support.PROJECT_FOLDER / config.picture, 24.0, 48, False)
-        return collect_project_files(config, picture, Source(self.source, 0, 0))
+        picture = Picture(support.PROJECT_FOLDER / config.picture, 24.0, 48, False, UNTAGGED_VIDEO)
+        return collect_project_files(config, picture, Source(self.source, 0, 0, UNTAGGED_VIDEO))
 
     def test_collects_every_file_once(self):
         names = [path.name for path in self.collect("EP01/work/*.md", "EP01/work/notes.md")]
@@ -354,10 +389,11 @@ class SharedRecordsTest(support.TemporaryFolderTest, support.StopTest):
 class ProjectZipTest(support.unittest.TestCase):
     def test_holds_every_package_that_the_tools_import(self):
         packages = {name.split("/")[2] for name in find_tool_files() if name.count("/") == 3}
-        self.assertEqual(packages, {"shared", "episode_pack", "film_join", "color_match"})
+        self.assertEqual(packages, {"shared", "episode_pack", "film_join", "color_match", "vision"})
+        self.assertIn("videooper/tools/vision/apple_vision.swift", find_tool_files())
         for path in find_tool_files().values():
-            if path.suffix == ".py":
-                self.assertNotIn("from vision", path.read_text(encoding="utf-8"), path)
+            self.assertNotIn("from face_check", path.read_text(encoding="utf-8"), path)
+            self.assertNotIn("from clip_check", path.read_text(encoding="utf-8"), path)
 
 
 class DemoTest(support.TemporaryFolderTest):

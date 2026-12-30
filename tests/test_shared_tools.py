@@ -8,11 +8,10 @@ import numpy as np
 
 import support
 
-from shared import python_environment
+from shared import ffmpeg, python_environment
 from shared.ffmpeg import (
-    count_decoded_frames,
-    count_stored_frames,
-    decodes_without_errors,
+    decode_and_count_frames,
+    list_frame_times,
     probe_media,
     read_picture_stream,
     run_ffmpeg,
@@ -59,10 +58,32 @@ class SoundTest(support.TemporaryFolderTest):
 
 class FfmpegTest(support.TemporaryFolderTest, support.StopTest):
     def test_describes_a_clip(self):
-        media = probe_media(support.PROJECT_FOLDER / support.small_clip("sound.mp4", seconds=1, sound=True))
-        self.assertEqual(media["video"], {"codec": "h264", "size": [90, 160], "fps": 24.0, "pix": "yuv420p"})
+        media = probe_media(support.PROJECT_FOLDER / support.small_clip("one_second_sound.mp4", seconds=1, sound=True))
+        untagged = {"range": None, "matrix": None, "primaries": None, "transfer": None}
+        expected = {"codec": "h264", "size": [90, 160], "fps": 24.0, "pix": "yuv420p", "colors": untagged}
+        self.assertEqual(media["video"], expected)
         self.assertEqual(media["sound_streams"], 1)
         self.assertAlmostEqual(media["duration"], 1, delta=0.1)
+
+    def test_reads_color_tags(self):
+        line = "  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), {}, 720x1280 [SAR 1:1], 30 fps"
+        tags = {
+            "yuv420p(tv, bt709, progressive)": ("tv", "bt709", "bt709", "bt709"),
+            "yuv420p(tv, bt709/unknown/unknown, progressive)": ("tv", "bt709", None, None),
+            "yuvj420p(pc, bt470bg/bt470bg/smpte170m)": ("pc", "bt470bg", "bt470bg", "smpte170m"),
+            "yuv420p(progressive)": (None, None, None, None),
+            "yuv420p(tv, bt709, top coded first (swapped))": ("tv", "bt709", "bt709", "bt709"),
+            "yuv420p10le(tv, bt2020nc/bt2020/smpte2084)": ("tv", "bt2020nc", "bt2020", "smpte2084"),
+            "gbrp(pc, gbr/bt709/iec61966-2-1, progressive)": ("pc", "gbr", "bt709", "iec61966-2-1"),
+            "yuvj444p(pc, progressive)": ("pc", None, None, None),
+            "yuv422p10le(tv, progressive)": ("tv", None, None, None),
+            "uyvy422": (None, None, None, None),
+        }
+        for pixel_format, (color_range, matrix, primaries, transfer) in tags.items():
+            video = read_picture_stream(line.format(pixel_format))
+            self.assertEqual(video["pix"], pixel_format.split("(")[0])
+            expected = {"range": color_range, "matrix": matrix, "primaries": primaries, "transfer": transfer}
+            self.assertEqual(video["colors"], expected)
 
     def test_ignores_cover_pictures(self):
         cover = "  Stream #0:1: Video: mjpeg, yuvj420p, 600x600, 90k tbr (attached pic)"
@@ -70,16 +91,28 @@ class FfmpegTest(support.TemporaryFolderTest, support.StopTest):
 
     def test_counts_frames(self):
         clip = support.PROJECT_FOLDER / support.small_clip()
-        self.assertEqual([count_stored_frames(clip), count_decoded_frames(clip)], [48, 48])
+        self.assertEqual(len(list_frame_times(clip)), 48)
+        self.assertEqual(decode_and_count_frames(clip), (48, True))
+
+    def test_lists_the_frame_times_of_an_unchanged_clip_once(self):
+        clip = self.folder / "listed.mp4"
+        clip.write_bytes((support.PROJECT_FOLDER / support.small_clip()).read_bytes())
+        with mock.patch("shared.ffmpeg.decode_frame_times", wraps=ffmpeg.decode_frame_times) as decode:
+            first = list_frame_times(clip)
+            self.assertEqual(list_frame_times(clip), first)
+            self.assertEqual(decode.call_count, 1)
+            os.utime(clip, ns=(1, 1))
+            self.assertEqual(list_frame_times(clip), first)
+            self.assertEqual(decode.call_count, 2)
 
     def test_notices_a_damaged_clip(self):
         clip = support.PROJECT_FOLDER / support.small_clip()
-        self.assertTrue(decodes_without_errors(clip))
+        self.assertTrue(decode_and_count_frames(clip)[1])
         damaged = bytearray(clip.read_bytes())
         middle = len(damaged) // 2
         damaged[middle : middle + 2000] = bytes(2000)
         (self.folder / "damaged.mp4").write_bytes(damaged)
-        self.assertFalse(decodes_without_errors(self.folder / "damaged.mp4"))
+        self.assertFalse(decode_and_count_frames(self.folder / "damaged.mp4")[1])
 
     def test_stops_when_a_file_is_missing_or_ffmpeg_fails(self):
         self.assert_stops("cannot find the file", probe_media, self.folder / "missing.mp4")

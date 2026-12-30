@@ -10,7 +10,7 @@ import support
 from film_join.command_line import check_names
 from film_join.cut_points import closest_cut_points
 from film_join.dialogue import Dialogue, prepare_dialogue
-from film_join.film import Film
+from film_join.film import Film, group_nearby_frames
 from film_join.film_renderer import ClipReader, render_film
 from film_join.film_size import HEIGHT, WIDTH
 from film_join.frame_adjustments import adjust_position, apply_gain
@@ -18,7 +18,7 @@ from film_join.frame_plan import plan_frames
 from film_join.lip_sync import compare_with_clip_sound, describe_lip_sync, loudness_curve, measure_lip_sync
 from film_join.picture_shift import measure_shift
 from film_join.seam_check import judge_seam, step_ratio
-from shared.ffmpeg import count_decoded_frames, probe_media
+from shared.ffmpeg import decode_and_count_frames, probe_media
 from shared.sound import SAMPLE_RATE, write_stereo_wav
 
 
@@ -180,7 +180,7 @@ class RenderTest(support.TemporaryFolderTest, support.StopTest):
         config["parts"][1]["dissolve_s"] = 0.4
         rendered = render_film(Film(config), self.file, 27, 45, is_draft=True, keep=[29])
         brightness = [float(picture.mean()) for picture in rendered.thumbnails]
-        self.assertEqual(count_decoded_frames(self.file), 18)
+        self.assertEqual(decode_and_count_frames(self.file)[0], 18)
         self.assertEqual(list(rendered.kept), [29])
         self.assertTrue(brightness[2] < brightness[5] < brightness[9] < brightness[15])
 
@@ -194,9 +194,26 @@ class RenderTest(support.TemporaryFolderTest, support.StopTest):
                 render_film(Film(two_clips()), self.file)
         self.assertFalse(self.file.exists())
 
+    def test_starts_decoding_at_the_first_frame_it_needs(self):
+        film = Film(two_clips())
+        everything = dict(film.decode(film.parts[0]))
+        reader = ClipReader(film, film.parts[0], 44)
+        self.assertTrue(np.array_equal(reader.read(45), everything[45]))
+        reader.close()
+
+    def test_reads_scattered_frames_like_decoding_from_the_start(self):
+        film = Film(two_clips())
+        everything = dict(film.decode(film.parts[0]))
+        pictures = film.read_frames(film.parts[0], [47, 3, 4, 40])
+        for number, picture in zip([47, 3, 4, 40], pictures, strict=True):
+            self.assertTrue(np.array_equal(picture, everything[number]))
+
+    def test_groups_frames_that_are_close_together(self):
+        self.assertEqual(group_nearby_frames({200, 1, 51, 2, 50}, 10), [[1, 2], [50, 51], [200]])
+
     def test_notices_a_clip_that_ends_early(self):
         film = Film(two_clips())
-        reader = ClipReader(film, film.parts[0])
+        reader = ClipReader(film, film.parts[0], 0)
         self.assert_stops("A ended after 48 frames while decoding", reader.read, 60)
         reader.close()
 
@@ -316,7 +333,7 @@ class DemoTest(support.unittest.TestCase):
     def test_joins_the_film(self):
         folder = support.joined_demo() / "EP01/Phase5/film_v01"
         result = json.loads((folder / "join.json").read_text(encoding="utf-8"))
-        self.assertEqual(count_decoded_frames(folder / "Picture.mp4"), 300)
+        self.assertEqual(decode_and_count_frames(folder / "Picture.mp4")[0], 300)
         self.assertEqual([seam["notes"] for seam in result["joins"]], [[], []])
         self.assertAlmostEqual(result["dialogue_level"][0], -17.7, delta=0.2)
         self.assertEqual(probe_media(folder / "Preview.mp4")["sound_streams"], 1)
@@ -326,7 +343,7 @@ class DemoTest(support.unittest.TestCase):
     def test_makes_a_short_draft(self):
         folder = self.timeline().parents[1] / "draft_v01"
         support.run_successfully(support.run_tool("join_film.py", self.timeline(), "--draft", "--from", 5, "--to", 7))
-        self.assertEqual(count_decoded_frames(folder / "Draft.mp4"), 60)
+        self.assertEqual(decode_and_count_frames(folder / "Draft.mp4")[0], 60)
         self.assertFalse((folder / "pack.json").exists())
 
     def test_a_check_writes_nothing(self):

@@ -1,5 +1,4 @@
 import argparse
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +10,7 @@ from clip_check.framing import check_framing
 from clip_check.hand_area import find_hand_area, parse_hand_area
 from clip_check.hand_position import compare_hand_position
 from clip_check.hand_timing import compare_hand_timing
+from clip_check.mouth_movement import compare_mouth_movement
 from clip_check.person_size import compare_person_size
 from clip_check.picture_stability import check_picture_stability
 from clip_check.report import report_lines
@@ -19,6 +19,7 @@ from shared.errors import Stop
 from shared.ffmpeg import probe_media
 from shared.files import sha256_of, unused_path, write_and_print_report, write_json
 from shared.missing_values import missing_values_allowed
+from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH
 from shared.project_config import CONFIG, PROJECT_FOLDER, path_in_project
 
 SOURCE_FRAME_RATE = 30
@@ -45,7 +46,8 @@ def parse_arguments():
     parser.add_argument(
         "--hands",
         type=parse_hand_area,
-        help="area of the hands as x0,y0,x1,y1 (in 720x1280), for when they are not found automatically",
+        help=f"area of the hands as x0,y0,x1,y1 (in {CANVAS_WIDTH}x{CANVAS_HEIGHT}), "
+        "for when they are not found automatically",
     )
     parser.add_argument(
         "--face-ref",
@@ -97,6 +99,7 @@ def compare_with_source(source, clip, hand_area, suspects):
     return {
         "timing": compare_hand_timing(source, clip, hand_area, suspects),
         "position": compare_body(source, clip, suspects),
+        "lips": compare_mouth_movement(source, clip, suspects),
     }
 
 
@@ -118,15 +121,15 @@ def describe_source(options, interval, clip, clip_duration):
     }
 
 
-def check_clip(options, clip_path, media, interval, folder):
+def check_clip(options, clip_path, media, interval):
     out = output_folder(options, clip_path)
     is_stretched = interval and not options.no_stretch
     duration = interval[1] - interval[0] if is_stretched else media["duration"]
-    clip = ClipFrames(clip_path, folder / "clip", duration)
+    clip = ClipFrames(clip_path, duration)
     result = describe_input(clip_path, media, clip)
     source, suspects = None, Suspects()
     if interval:
-        source = ClipFrames(options.source, folder / "source", interval[1] - interval[0], interval, SOURCE_FRAME_RATE)
+        source = ClipFrames(options.source, interval[1] - interval[0], interval, SOURCE_FRAME_RATE)
         result |= describe_source(options, interval, clip, media["duration"])
     hand_area = options.hands or find_hand_area(source or clip)
     result["hand_box"] = hand_area
@@ -135,7 +138,7 @@ def check_clip(options, clip_path, media, interval, folder):
     result["steady"] = check_picture_stability(clip, source, hand_area, suspects)
     result["sights"] = check_framing(clip, source, suspects)
     if options.match:
-        result["match"] = match_background(clip, options.match, folder)
+        result["match"] = match_background(clip, options.match)
     result["suspects"] = suspects.in_time_order()
     out.mkdir(parents=True)
     result["sheet_suspect_times"] = write_contact_sheet(
@@ -158,8 +161,7 @@ def run():
     if not media["video"]:
         raise Stop("the new clip has no picture")
     interval = choose_source_interval(options, media["duration"]) if options.source else None
-    with tempfile.TemporaryDirectory(prefix="check_clip_") as folder:
-        out, result = check_clip(options, clip_path, media, interval, Path(folder))
+    out, result = check_clip(options, clip_path, media, interval)
     write_json(out / "qc.json", result)
     write_and_print_report(out, report_lines(clip_path.name, result, not options.no_stretch))
     print("Folder: " + path_in_project(out))

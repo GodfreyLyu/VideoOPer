@@ -31,6 +31,16 @@ DEFAULTS = {
         "unlike": 0.90,
         "same_angle": 0.86,
         "mark": 2.8,
+        "identity": {
+            "detector": None,
+            "recognizer": None,
+            "same": 0.363,
+            "least_score": 0.9,
+            "smallest_face": 80,
+            "drop": 0.15,
+            "decline": 0.10,
+        },
+        "skin": {"smooth": 0.6, "rough": 1.6},
     },
     "qc": {
         "lag_s": 0.10,
@@ -40,6 +50,16 @@ DEFAULTS = {
         "flash": 1.2,
         "jump": 2.6,
         "pop": 2.8,
+        "lips_seen": 0.5,
+        "lips_match": 0.5,
+        "lips_lag_s": 0.10,
+    },
+    "lips": {
+        "least_match": 0.3,
+        "second_peak_ratio": 1.5,
+        "least_windows": 3,
+        "agree_frames": 2,
+        "largest_shift_s": 0.25,
     },
     "color_match": {"patches": {}, "accent": None, "skin": 0.5, "brightness": 1.0},
 }

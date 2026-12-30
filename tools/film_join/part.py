@@ -5,7 +5,7 @@ import numpy as np
 from film_join.film_size import HEIGHT, WIDTH
 from film_join.frame_adjustments import adjust_position, read_gain_steps
 from shared.errors import Stop
-from shared.ffmpeg import count_stored_frames, probe_media
+from shared.ffmpeg import list_frame_times, probe_media
 from shared.files import sha256_of
 from shared.project_config import PROJECT_FOLDER
 
@@ -60,8 +60,10 @@ class Part:
         self.file = settings["file"]
         self.path = PROJECT_FOLDER / self.file
         media = probe_clip(self.path, self.file)
-        self.frame_rate = media["video"]["fps"]
-        self.frame_count = count_stored_frames(self.path)
+        self.video = media["video"]
+        self.frame_rate = self.video["fps"]
+        self.frame_times = list_frame_times(self.path)
+        self.frame_count = len(self.frame_times)
         self.lag = read_lag(settings)
         self.gain_steps = read_gain_steps(settings.get("gain"))
         self.sha256 = sha256_of(self.path)

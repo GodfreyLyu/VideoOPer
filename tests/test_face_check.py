@@ -15,14 +15,24 @@ from face_check.angle_bank import parse_bank_ranges, pick_different_angles
 from face_check.face_finder import choose_frame_rate, choose_interval, find_faces
 from face_check.frame_choice import MOST_FRAMES, choose_frames
 from face_check.likeness import find_closest_angle
-from face_check.verdicts import judge_clip, judge_image, judge_images, summarize_faces
-from fake_faces import draw_portrait, face_landmarks, fake_features, fake_landmarks
+from face_check.verdicts import is_doubtful, judge_clip, judge_image, judge_images, summarize_faces
+from fake_faces import draw_portrait, face_landmarks, face_row, fake_features, fake_identity_models, fake_landmarks
 from shared.project_config import CONFIG
 
 LIKE_THE_PORTRAIT, UNLIKE_THE_PORTRAIT = (1, 0), (0.8, 0.6)
 
 
-def scored_face(seconds=0.0, similarity=0.97, front=True, speaking=False, lines=1.0, same_angle=None, turn=0.0):
+def scored_face(
+    seconds=0.0,
+    similarity=0.97,
+    front=True,
+    speaking=False,
+    lines=1.0,
+    same_angle=None,
+    turn=0.0,
+    identity=None,
+    at_angle=True,
+):
     return SimpleNamespace(
         seconds=seconds,
         path=SimpleNamespace(name="face.png"),
@@ -32,6 +42,8 @@ def scored_face(seconds=0.0, similarity=0.97, front=True, speaking=False, lines=
         mouth_opening=0.2 if speaking else 0.0,
         cheek_lines=lines,
         same_angle_similarity=same_angle,
+        identity_similarity=identity,
+        identity_compared_at_angle=identity is not None and at_angle,
         turn=turn,
         down=0.57,
         eye_distance=0.86,
@@ -98,6 +110,14 @@ class FrameChoiceTest(support.unittest.TestCase):
         self.assertEqual(chosen[5], {"turning"})
         self.assertEqual(chosen[8.25], {"least alike"})
 
+    def test_shows_the_face_least_like_the_references_by_sface(self):
+        faces = [scored_face(seconds=number * 0.25, identity=0.7) for number in range(40)]
+        faces[10] = scored_face(seconds=2.5, similarity=0.6, identity=0.7)
+        faces[30] = scored_face(seconds=7.5, similarity=0.99, identity=0.3)
+        faces[20] = scored_face(seconds=5, identity=0.1, at_angle=False)
+        least_alike = [face.seconds for face, reasons in choose_frames(faces) if "least alike" in reasons]
+        self.assertEqual(least_alike, [7.5])
+
     def test_fills_the_sheet_in_time_order(self):
         chosen = choose_frames([scored_face(seconds=number * 0.25) for number in range(40)])
         times = [face.seconds for face, _ in chosen]
@@ -133,6 +153,27 @@ class VerdictTest(support.unittest.TestCase):
         self.assertEqual(judge_image(scored_face(front=False)), "not a front view, judge by eye")
         self.assertEqual(len(judge_images([scored_face(similarity=0.95), scored_face(similarity=0.85)])), 1)
 
+    def test_judges_images_by_sface_first(self):
+        verdict = judge_image(scored_face(similarity=0.95, identity=0.2))
+        self.assertEqual(verdict, "SFace sees another person; portrait features: looks like the same person")
+        verdict = judge_image(scored_face(similarity=0.85, identity=0.7))
+        self.assertEqual(verdict, "SFace sees the same person; portrait features: may be another face")
+        verdict = judge_image(scored_face(front=False, identity=0.2, at_angle=False))
+        self.assertEqual(
+            verdict, "SFace has no reference at this angle; portrait features: not a front view, judge by eye"
+        )
+        faces = [scored_face(similarity=0.85, identity=0.7), scored_face(identity=0.2), scored_face(similarity=0.85)]
+        self.assertEqual(len(judge_images(faces)), 2)
+
+    def test_falls_back_to_the_portrait_without_a_reference_at_that_angle(self):
+        face = scored_face(similarity=0.2, identity=0.9, at_angle=False)
+        self.assertEqual(
+            judge_images([face]),
+            ["image 0.0, face.png: SFace has no reference at this angle; portrait features: may be another face"],
+        )
+        self.assertTrue(is_doubtful(face, is_image=False))
+        self.assertFalse(is_doubtful(scored_face(similarity=0.2, identity=0.9), is_image=False))
+
 
 class AngleBankTest(support.unittest.TestCase):
     def test_reads_ranges_from_the_command(self):
@@ -152,6 +193,10 @@ class AngleBankTest(support.unittest.TestCase):
         self.assertAlmostEqual(similarity, 0.6)
         self.assertEqual(find_closest_angle(face, features[0], [far], features[1:]), (far, None))
         self.assertEqual(find_closest_angle(face, features[0], [], features[:0]), (None, None))
+
+
+def vector_by_picture_height(picture):
+    return [1.0, 0.0] if picture.shape[0] > 200 else [0.2, 0.98]
 
 
 class CommandTest(support.TemporaryFolderTest, support.StopTest):
@@ -193,6 +238,91 @@ class CommandTest(support.TemporaryFolderTest, support.StopTest):
         self.assertEqual((result["frames"], result["faces"], result["speaking_frames"]), (48, 48, 24))
         self.assertEqual(result["front_similarity"], 1)
         self.assertIn("24 of them speaking", report)
+        self.assertIn("Identity check skipped", report)
+        self.assertIn("Skin texture not compared", report)
+        self.assertEqual((result["identity"]["skipped"][:22], result["skin"]), ("Identity check skipped", None))
+
+    def test_follows_the_identity_with_face_models(self):
+        clip = support.PROJECT_FOLDER / support.small_clip()
+        with (
+            fake_landmarks(lambda *_: face_landmarks()),
+            fake_features([LIKE_THE_PORTRAIT, LIKE_THE_PORTRAIT]),
+            fake_identity_models(self.folder, lambda _: [face_row()], lambda _: [0.6, 0.8]),
+        ):
+            report = self.run_command(clip, "--out", self.out)
+        identity = self.read_result()["identity"]
+        self.assertEqual((identity["frames"], identity["similarity"]), (48, 1))
+        self.assertEqual((identity["drift"]["drops"], len(identity["drift"]["to_start"])), ([], 48))
+        self.assertEqual(identity["by_angle"], {"front": {"frames": 48, "similarity": 1, "has_references": True}})
+        self.assertIn(
+            "| Identity against the references, SFace | 1.00 (48 frames at angles with references), front 1.00", report
+        )
+        self.assertIn("Identity over time", report)
+        self.assertEqual(self.read_result()["per_frame"][0]["id"], 1)
+
+    def test_puts_sface_before_the_portrait_features(self):
+        clip = support.PROJECT_FOLDER / support.small_clip()
+        with (
+            fake_landmarks(lambda *_: face_landmarks()),
+            fake_features([LIKE_THE_PORTRAIT, LIKE_THE_PORTRAIT]),
+            fake_identity_models(self.folder, lambda _: [face_row()], vector_by_picture_height),
+        ):
+            report = self.run_command(clip, "--out", self.out)
+        notes = self.read_result()["notes"]
+        self.assertTrue(notes[0].startswith("front views score 0.20 against the references with SFace"))
+        self.assertLess(report.index("| Identity against"), report.index("| Front views against the portrait"))
+        self.assertEqual([face["t"] for face in self.read_result()["sheet"] if "least alike" in face["why"]], [0.0])
+
+    def test_shows_sface_for_images(self):
+        image = draw_portrait(self.folder / "new.png")
+        with (
+            fake_landmarks(lambda *_: face_landmarks()),
+            fake_features([LIKE_THE_PORTRAIT, LIKE_THE_PORTRAIT]),
+            fake_identity_models(self.folder, lambda _: [face_row()], lambda _: [0.6, 0.8]),
+        ):
+            report = self.run_command(image, "--out", self.out)
+        self.assertIn("| No. | File | Similarity to the portrait | Identity, SFace | Verdict |", report)
+        self.assertIn("| 1 | new.png | 1.00 | 1.00 | SFace sees the same person; portrait features: looks like", report)
+
+    def test_compares_the_skin_with_the_source(self):
+        clip = support.PROJECT_FOLDER / support.small_clip()
+        with fake_landmarks(lambda *_: face_landmarks()), fake_features([LIKE_THE_PORTRAIT, LIKE_THE_PORTRAIT]):
+            report = self.run_command(clip, "--out", self.out, "--source", clip, "--source-from", 0, "--source-to", 2)
+        skin = self.read_result()["skin"]
+        self.assertEqual(skin["source_interval_s"], [0, 2])
+        same = {"frames": 24, "combined": 1, "detail": 1, "fine_share": 1}
+        self.assertEqual(skin["by_area"], {"cheeks": same, "forehead": same})
+        self.assertEqual(skin["per_frame"][1]["cheeks"], {"combined": 1, "detail": 1, "fine_share": 1})
+        self.assertEqual(skin["per_frame"][1]["t"], skin["per_frame"][1]["source_t"])
+        self.assertIn("| Skin texture against the source at the same moments | cheeks 1.00 (24 frames)", report)
+
+    def test_finds_the_source_frame_in_a_stretched_range(self):
+        clip = support.PROJECT_FOLDER / support.small_clip()
+        source = support.PROJECT_FOLDER / support.small_clip("long.mp4", seconds=5)
+        with fake_landmarks(lambda *_: face_landmarks()), fake_features([LIKE_THE_PORTRAIT, LIKE_THE_PORTRAIT]):
+            self.run_command(clip, "--out", self.out, "--source", source, "--source-from", 1, "--source-to", 5)
+        pairs = self.read_result()["skin"]["per_frame"]
+        self.assertEqual(len(pairs), 24)
+        for pair in pairs:
+            self.assertAlmostEqual(pair["source_t"], 1 + 2 * pair["t"], delta=0.03)
+
+    def test_says_when_the_source_shows_no_face(self):
+        clip = support.PROJECT_FOLDER / support.small_clip()
+
+        def no_face_in_the_source(_, file):
+            return {} if "source" in file.parts else face_landmarks()
+
+        with fake_landmarks(no_face_in_the_source), fake_features([LIKE_THE_PORTRAIT, LIKE_THE_PORTRAIT]):
+            report = self.run_command(clip, "--out", self.out, "--source", clip)
+        self.assertIn("no face found in the source at those moments", report)
+
+    def test_checks_the_source_options(self):
+        clip = support.PROJECT_FOLDER / support.small_clip()
+        self.assert_stops("need --source", self.run_command, clip, "--source-from", 1)
+        self.assert_stops("only works with a video", self.run_command, self.portrait, "--source", clip)
+        self.assert_stops("cannot find the source", self.run_command, clip, "--source", self.folder / "missing.mp4")
+        long_source = support.PROJECT_FOLDER / support.small_clip("long.mp4", seconds=5)
+        self.assert_stops("too far apart", self.run_command, clip, "--source", long_source)
 
     def test_builds_an_angle_bank_once(self):
         clip = support.PROJECT_FOLDER / support.small_clip("large.mp4", size="720x1280")
