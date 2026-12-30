@@ -11,7 +11,6 @@ import numpy as np
 import support
 
 from film_join.command_line import join, load_job, needs_sound_comparison
-from film_join import mouth_on_screen
 from film_join.dialogue import place_line, place_moved_line, prepare_dialogue
 from film_join.mouth_alignment import (
     MouthAlignment,
@@ -26,6 +25,7 @@ from film_join.report import film_overview
 from film_join.speech_envelope import speech_envelope
 from shared.ffmpeg import ffmpeg_program
 from shared.sound import SAMPLE_RATE, write_stereo_wav
+from vision import people_locator
 
 FRAME_RATE = 30
 CLIP_RATE = 24
@@ -199,10 +199,33 @@ def face_from_brightness(frame):
     return {"faces": [{"box": [0, 0, 100, 100], "le": [[40, 50]], "re": [[60, 50]], "mouth": lips_opened_by(opening)}]}
 
 
-def fake_vision():
-    return mock.patch(
-        "film_join.mouth_on_screen.locate_people_in_frames", lambda frames: [face_from_brightness(f) for f in frames]
-    )
+class FakeVisionPipe:
+    started = []
+
+    def __init__(self, what, size):
+        self.sizes = []
+        self.people = []
+        FakeVisionPipe.started.append(self)
+
+    def __exit__(self, *error):
+        pass
+
+    def send(self, frame):
+        self.sizes.append(frame.shape)
+        self.people.append(face_from_brightness(frame))
+
+    def descriptions(self):
+        return self.people
+
+
+@contextlib.contextmanager
+def fake_vision(folder):
+    FakeVisionPipe.started = []
+    with (
+        mock.patch.object(people_locator, "PEOPLE_CACHE", folder / "people_cache"),
+        mock.patch.object(people_locator, "VisionPipe", FakeVisionPipe),
+    ):
+        yield FakeVisionPipe.started
 
 
 class FollowMouthTest(support.TemporaryFolderTest):
@@ -222,7 +245,7 @@ class FollowMouthTest(support.TemporaryFolderTest):
         return path
 
     def test_moves_the_line_and_records_it(self):
-        with fake_vision():
+        with fake_vision(self.folder):
             job = load_job(self.write_film(0.1))
         line = job.dialogue.lines[0]
         self.assertAlmostEqual(line.mouth.moved_seconds, -0.1, delta=0.02)
@@ -239,7 +262,7 @@ class FollowMouthTest(support.TemporaryFolderTest):
         self.assertIn("to follow the mouth", rows[-1]["note"])
 
     def test_keeps_a_line_that_is_too_far_off_and_asks_for_eyes(self):
-        with fake_vision():
+        with fake_vision(self.folder):
             job = load_job(self.write_film(0.4))
         line = job.dialogue.lines[0]
         self.assertIsNone(line.mouth.moved_seconds)
@@ -247,9 +270,9 @@ class FollowMouthTest(support.TemporaryFolderTest):
         self.assertIn("Watch the lips", "\n".join(film_overview(job.film, job.dialogue, {})))
 
     def test_leaves_lines_alone_without_follow_mouth(self):
-        with mock.patch("film_join.mouth_on_screen.locate_people_in_frames") as vision:
+        with fake_vision(self.folder) as started:
             job = load_job(self.write_film(0.1, follow_mouth=False))
-        vision.assert_not_called()
+        self.assertEqual(started, [])
         self.assertIsNone(job.dialogue.lines[0].mouth)
         self.assertAlmostEqual(job.dialogue.lines[0].audible_seconds[0], LINE_STARTS_IN_CLIP + 0.1, delta=0.02)
 
@@ -301,9 +324,9 @@ class MouthModesTest(support.TemporaryFolderTest):
         return FollowMouthTest.write_film(self, 0.1)
 
     def test_looking_for_cut_points_does_not_look_at_the_mouth(self):
-        with mock.patch("film_join.mouth_on_screen.locate_people_in_frames") as vision:
+        with fake_vision(self.folder) as started:
             job = load_job(self.write_film(), follow_mouths=False)
-        vision.assert_not_called()
+        self.assertEqual(started, [])
         self.assertIsNone(job.dialogue.lines[0].mouth)
 
     def test_keeps_the_line_in_place_without_apple_vision(self):
@@ -312,18 +335,12 @@ class MouthModesTest(support.TemporaryFolderTest):
         self.assertIn("needs macOS", line.mouth.reason)
         self.assertAlmostEqual(line.audible_seconds[0], LINE_STARTS_IN_CLIP + 0.1, delta=0.02)
 
-    def test_sends_the_frames_to_apple_vision_in_batches(self):
-        batches = []
-
-        def locate(frames):
-            batches.append(len(frames))
-            return [face_from_brightness(frame) for frame in frames]
-
-        with (
-            mock.patch.object(mouth_on_screen, "FRAMES_PER_BATCH", 40),
-            mock.patch("film_join.mouth_on_screen.locate_people_in_frames", locate),
-        ):
-            line = load_job(self.write_film()).dialogue.lines[0]
-        self.assertGreater(len(batches), 2)
-        self.assertLessEqual(max(batches), 40)
-        self.assertAlmostEqual(line.mouth.moved_seconds, -0.1, delta=0.02)
+    def test_streams_small_frames_to_apple_vision_and_keeps_what_it_found(self):
+        with fake_vision(self.folder) as started:
+            first = load_job(self.write_film()).dialogue.lines[0]
+            sent = [size for pipe in started for size in pipe.sizes]
+            again = load_job(self.write_film()).dialogue.lines[0]
+        self.assertEqual(len(started), 1)
+        self.assertEqual(set(sent), {(640, 360, 3)})
+        self.assertEqual(again.mouth.moved_seconds, first.mouth.moved_seconds)
+        self.assertAlmostEqual(first.mouth.moved_seconds, -0.1, delta=0.02)

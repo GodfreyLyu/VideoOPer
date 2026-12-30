@@ -1,15 +1,16 @@
-from itertools import batched
+import json
 
 import cv2
 import numpy as np
 
+from film_join.film_size import HEIGHT, WIDTH
 from film_join.frame_plan import part_number_at
+from shared.ffmpeg import ffmpeg_program
 from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH
 from shared.mouth_opening import mouth_opening_per_frame, smooth_mouth_opening
-from vision.apple_vision import locate_people_in_frames
+from vision.people_locator import PeopleLocator
 
 PICTURE_SIZE = (CANVAS_WIDTH // 2, CANVAS_HEIGHT // 2)
-FRAMES_PER_BATCH = 60
 
 
 def clip_positions_on_screen(film, first, end):
@@ -32,13 +33,20 @@ def small_pictures(film, part, clip_frames):
             yield number, cv2.resize(picture, PICTURE_SIZE, interpolation=cv2.INTER_AREA)
 
 
+def pictures_description(part, clip_frames):
+    adjustments = {item: part.settings.get(item) for item in ("trim", "move", "scale")}
+    settings = [part.sha256, sorted(set(clip_frames)), adjustments, [WIDTH, HEIGHT], PICTURE_SIZE, ffmpeg_program()]
+    return "mouth on screen " + json.dumps(settings)
+
+
 def mouth_openings_in_part(film, part, clip_frames):
-    openings = {}
-    for batch in batched(small_pictures(film, part, clip_frames), FRAMES_PER_BATCH):
-        numbers, pictures = zip(*batch, strict=True)
-        people = locate_people_in_frames(np.stack(pictures))
-        openings |= dict(zip(numbers, mouth_opening_per_frame(people, PICTURE_SIZE[0]), strict=True))
-    return openings
+    numbers = []
+    with PeopleLocator(PICTURE_SIZE, pictures_description(part, clip_frames)) as locator:
+        for number, picture in small_pictures(film, part, clip_frames):
+            locator.send(picture)
+            numbers.append(number)
+        people = locator.people()
+    return dict(zip(numbers, mouth_opening_per_frame(people, PICTURE_SIZE[0]), strict=True))
 
 
 def opening_at(openings, part_number, position):
