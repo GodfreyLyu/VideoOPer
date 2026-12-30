@@ -3,12 +3,12 @@ import numpy as np
 from PIL import Image
 
 from shared.errors import Stop
-from shared.ffmpeg import run_ffmpeg
+from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH, QUARTER_CANVAS_SIZE, read_canvas_frames
 from shared.missing_values import missing_values_allowed
 from shared.wording import counted
-from vision.apple_vision import locate_people
+from vision.apple_vision import locate_people_in_frames
 
-WIDTH, HEIGHT = 720, 1280
+HALF_CANVAS_SIZE = (CANVAS_WIDTH // 2, CANVAS_HEIGHT // 2)
 FEWEST_FRAMES = 12
 LEAST_JOINT_CONFIDENCE = 0.3
 FACE_SEARCH_FRAMES = 4
@@ -32,29 +32,21 @@ HEAD_AND_SHOULDERS = slice(4, None)
 HEAD_AND_NECK = slice(6, None)
 
 
-def extract_frames(path, folder, interval=None, frame_rate=None):
-    """Lets FFmpeg write every frame as a 720x1280 image, with black bars where the shape differs."""
-    folder.mkdir()
-    start = ["-ss", interval[0]] if interval else []
-    length = ["-t", interval[1] - interval[0]] if interval else []
-    fit = f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:flags=area"
-    center = f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2"
-    filters = ",".join([f"fps={frame_rate}"] * bool(frame_rate) + [fit, center])
-    stream = ["-map", "0:v:0", "-an", "-vf", filters, "-fps_mode", "passthrough", "-q:v", 2]
-    run_ffmpeg(*start, "-i", path, *length, *stream, folder / "%05d.jpg")
-    files = sorted(folder.glob("*.jpg"))
-    if len(files) < FEWEST_FRAMES:
-        raise Stop(f"{path} has only {counted(len(files), 'frame')}")
-    return files
+def read_frames(path, interval=None, frame_rate=None):
+    start, seconds = (interval[0], interval[1] - interval[0]) if interval else (None, None)
+    pictures = read_canvas_frames(path, start, seconds, frame_rate)
+    if len(pictures) < FEWEST_FRAMES:
+        raise Stop(f"{path} has only {counted(len(pictures), 'frame')}")
+    return pictures
 
 
-def half_size(file):
-    return cv2.resize(cv2.imread(str(file)), (WIDTH // 2, HEIGHT // 2), interpolation=cv2.INTER_AREA)
+def half_size(picture):
+    return cv2.resize(picture, HALF_CANVAS_SIZE, interpolation=cv2.INTER_AREA)
 
 
 def quarter_size_gray(half_size_picture):
-    gray = cv2.cvtColor(half_size_picture, cv2.COLOR_BGR2GRAY)
-    return cv2.resize(gray, (WIDTH // 4, HEIGHT // 4), interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(half_size_picture, cv2.COLOR_RGB2GRAY)
+    return cv2.resize(gray, QUARTER_CANVAS_SIZE, interpolation=cv2.INTER_AREA)
 
 
 def joints_of_main_person(people):
@@ -81,13 +73,13 @@ def shared_duration(source, clip):
 
 
 class ClipFrames:
-    def __init__(self, path, folder, duration, interval=None, frame_rate=None):
+    def __init__(self, path, duration, interval=None, frame_rate=None):
         self.duration = duration
-        self.files = extract_frames(path, folder, interval, frame_rate)
-        self.count = len(self.files)
-        self.half_size = np.stack([half_size(file) for file in self.files])
+        self.pictures = read_frames(path, interval, frame_rate)
+        self.count = len(self.pictures)
+        self.half_size = np.stack([half_size(picture) for picture in self.pictures])
         self.gray = np.stack([quarter_size_gray(picture) for picture in self.half_size]).astype(np.float32)
-        self.people = locate_people(self.files)
+        self.people = locate_people_in_frames(self.pictures)
         self.joints = smooth_joints(np.stack([joints_of_main_person(people) for people in self.people]))
 
     @property
@@ -101,7 +93,7 @@ class ClipFrames:
         return [self.frame_at(seconds) for seconds in times]
 
     def picture_at(self, seconds):
-        return Image.open(self.files[self.frame_at(seconds)]).convert("RGB")
+        return Image.fromarray(self.pictures[self.frame_at(seconds)])
 
     def face_near(self, seconds):
         wanted = self.frame_at(seconds)
@@ -115,5 +107,5 @@ class ClipFrames:
 
     def head_near(self, seconds):
         head = visible(self.joints[self.frame_at(seconds), HEAD_AND_NECK])
-        x, y = head.mean(0) if len(head) else (WIDTH / 2, HEIGHT * 0.25)
+        x, y = head.mean(0) if len(head) else (CANVAS_WIDTH / 2, CANVAS_HEIGHT * 0.25)
         return self.face_near(seconds) or (x, y, TYPICAL_HEAD_SIZE)

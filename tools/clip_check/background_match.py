@@ -1,10 +1,9 @@
-from pathlib import Path
-
 import cv2
 import numpy as np
 
-from clip_check.clip_frames import HEIGHT, WIDTH, visible
-from shared.ffmpeg import probe_media, run_ffmpeg
+from clip_check.clip_frames import visible
+from shared.errors import Stop
+from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH, read_canvas_picture
 from shared.project_config import path_in_project
 
 FEWEST_FEATURES = 20
@@ -12,25 +11,26 @@ FEWEST_MATCHES = 12
 MARGIN_AROUND_PERSON = 90
 
 
-def extract_picture(path, seconds, file):
-    """Lets FFmpeg save one frame as a 720x1280 image."""
-    run_ffmpeg("-ss", seconds, "-i", path, "-frames:v", 1, "-vf", f"scale={WIDTH}:{HEIGHT}", file)
-    return cv2.imread(str(file))
+def read_approved_picture(path, seconds):
+    picture = read_canvas_picture(path, seconds)
+    if picture is None:
+        raise Stop(f"{path} has no picture at {seconds} s")
+    return picture
 
 
 def background_mask(joints):
-    mask = np.full((HEIGHT, WIDTH), 255, np.uint8)
+    mask = np.full((CANVAS_HEIGHT, CANVAS_WIDTH), 255, np.uint8)
     person = visible(joints)[:, 0]
     if len(person):
         left = int(max(0, person.min() - MARGIN_AROUND_PERSON))
-        right = int(min(WIDTH, person.max() + MARGIN_AROUND_PERSON))
+        right = int(min(CANVAS_WIDTH, person.max() + MARGIN_AROUND_PERSON))
         mask[:, left:right] = 0
-        mask[int(HEIGHT * 0.72) :] = 255
+        mask[int(CANVAS_HEIGHT * 0.72) :] = 255
     return mask
 
 
 def find_features(picture, mask=None):
-    return cv2.SIFT_create(3000).detectAndCompute(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), mask)
+    return cv2.SIFT_create(3000).detectAndCompute(cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), mask)
 
 
 def matching_points(picture, mask, approved):
@@ -61,18 +61,17 @@ def compare_with_approved(picture, mask, approved):
         return None
     fits = fits.ravel() == 1
     scale = float(np.hypot(transform[0, 0], transform[1, 0]))
-    center = transform @ np.array([WIDTH / 2, HEIGHT / 2, 1])
+    center = transform @ np.array([CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2, 1])
     brightness = brightness_at(picture, in_picture[fits]) / brightness_at(approved, in_approved[fits])
-    return [scale, center[0] - WIDTH / 2, center[1] - HEIGHT / 2, brightness, int(fits.sum())]
+    return [scale, center[0] - CANVAS_WIDTH / 2, center[1] - CANVAS_HEIGHT / 2, brightness, int(fits.sum())]
 
 
-def match_background(clip, approved_at, folder):
+def match_background(clip, approved_at):
     path, _, seconds = approved_at.partition("@")
-    probe_media(path)
     seconds = float(seconds) if seconds else 0
-    approved = extract_picture(path, seconds, Path(folder) / "match.png")
+    approved = read_approved_picture(path, seconds)
     comparisons = [
-        compare_with_approved(cv2.imread(str(clip.files[frame])), background_mask(clip.joints[frame]), approved)
+        compare_with_approved(clip.pictures[frame], background_mask(clip.joints[frame]), approved)
         for frame in (0, clip.count // 2, clip.count - 1)
     ]
     comparisons = [comparison for comparison in comparisons if comparison]

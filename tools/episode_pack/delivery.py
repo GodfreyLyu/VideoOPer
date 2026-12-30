@@ -30,6 +30,7 @@ class Source:
     path: Path
     start_seconds: float
     missing_seconds: float
+    video: dict | None = None
 
 
 @dataclass

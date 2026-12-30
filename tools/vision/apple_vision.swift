@@ -13,6 +13,25 @@ func loadImage(_ path: String) -> CGImage? {
   return CGImageSourceCreateImageAtIndex(source, 0, nil)
 }
 
+func rgbImage(_ pixels: Data, width: Int, height: Int) -> CGImage? {
+  guard let provider = CGDataProvider(data: pixels as CFData) else { return nil }
+  return CGImage(
+    width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 24, bytesPerRow: width * 3,
+    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+}
+
+func readExactly(_ count: Int) -> Data? {
+  var data = Data()
+  while data.count < count {
+    guard let piece = try? FileHandle.standardInput.read(upToCount: count - data.count), !piece.isEmpty else {
+      return nil
+    }
+    data.append(piece)
+  }
+  return data
+}
+
 func pixelBox(_ box: CGRect, in size: CGSize) -> [Double] {
   let left = box.minX * size.width, top = (1 - box.maxY) * size.height
   return [left, top, box.width * size.width, box.height * size.height].map { rounded(Double($0)) }
@@ -114,13 +133,47 @@ func describeInParallel(_ paths: [String], with describe: @escaping (CGImage) ->
   return lines
 }
 
+func describeFramesFromInput(width: Int, height: Int, with describe: @escaping (CGImage) -> Json) -> [String] {
+  var lines: [String] = []
+  let lock = NSLock()
+  let group = DispatchGroup()
+  let running = DispatchSemaphore(value: ProcessInfo.processInfo.activeProcessorCount)
+  while let pixels = readExactly(width * height * 3) {
+    let index = lock.withLock { lines.append("{}"); return lines.count - 1 }
+    running.wait()
+    DispatchQueue.global().async(group: group) {
+      autoreleasepool {
+        if let image = rgbImage(pixels, width: width, height: height) {
+          let line = jsonLine(describe(image))
+          lock.withLock { lines[index] = line }
+        }
+      }
+      running.signal()
+    }
+  }
+  group.wait()
+  return lines
+}
+
+func rawFrameSize(_ arguments: [String]) -> (Int, Int)? {
+  guard arguments.count == 2, arguments[0] == "--raw" else { return nil }
+  let numbers = arguments[1].split(separator: "x").compactMap { Int($0) }
+  return numbers.count == 2 ? (numbers[0], numbers[1]) : nil
+}
+
 let descriptions = [
   "people": locatePeople,
   "face-landmarks": findFaceLandmarks,
   "image-features": computeImageFeatures,
 ]
 guard CommandLine.arguments.count > 1, let describe = descriptions[CommandLine.arguments[1]] else {
-  FileHandle.standardError.write(Data("usage: apple_vision people|face-landmarks|image-features image...\n".utf8))
+  let usage = "usage: apple_vision people|face-landmarks|image-features image... | --raw WIDTHxHEIGHT < rgb frames\n"
+  FileHandle.standardError.write(Data(usage.utf8))
   exit(2)
 }
-print(describeInParallel(Array(CommandLine.arguments.dropFirst(2)), with: describe).joined(separator: "\n"))
+let inputs = Array(CommandLine.arguments.dropFirst(2))
+if let (width, height) = rawFrameSize(inputs) {
+  print(describeFramesFromInput(width: width, height: height, with: describe).joined(separator: "\n"))
+} else {
+  print(describeInParallel(inputs, with: describe).joined(separator: "\n"))
+}

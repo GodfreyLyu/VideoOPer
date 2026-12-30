@@ -5,6 +5,7 @@ import numpy as np
 from face_check.aligned_face import AlignedFace
 from shared.errors import Stop
 from shared.ffmpeg import probe_media, run_ffmpeg
+from shared.video_colors import to_rgb
 from vision.apple_vision import find_face_landmarks
 
 MOST_FRAMES = 300
@@ -48,7 +49,8 @@ def extract_frames(path, folder, start=None, end=None):
     start, end = choose_interval(start, end, media["duration"])
     clip_frame_rate = media["video"]["fps"] or 24
     frame_rate = choose_frame_rate(clip_frame_rate, end - start)
-    filters = f"fps={frame_rate:.6f}" if frame_rate < clip_frame_rate - 0.01 else "null"
+    resample = f"fps={frame_rate:.6f}," if frame_rate < clip_frame_rate - 0.01 else ""
+    filters = resample + to_rgb(media["video"])
     folder = Path(folder) / "frames"
     folder.mkdir(parents=True)
     stream = ("-map", "0:v:0", "-an", "-vf", filters, "-fps_mode", "passthrough", "-q:v", 2)

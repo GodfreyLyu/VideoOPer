@@ -17,8 +17,7 @@ def read_brightness(film, part, clip_frames):
             (MEASURING_WIDTH, MEASURING_HEIGHT),
             interpolation=cv2.INTER_AREA,
         ).astype(np.float32)
-        for number, picture in film.decode(part, max(clip_frames))
-        if number in clip_frames
+        for number, picture in film.decode(part, min(clip_frames), max(clip_frames))
     ]
 
 

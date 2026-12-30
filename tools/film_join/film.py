@@ -7,14 +7,15 @@ import numpy as np
 
 from color_match.color_settings import read_color_settings
 from color_match.grading import grade_other_scene, match_clip_colors
-from film_join.clip_decoder import decode_clip
-from film_join.film_size import THUMBNAIL_SIZE
+from film_join.film_size import HEIGHT, THUMBNAIL_SIZE, WIDTH
 from film_join.frame_adjustments import apply_gain
 from film_join.part import Part
 from film_join.timeline_checks import check_part_in_film, check_unique_names
 from shared.errors import Stop
 from shared.ffmpeg import count_stored_frames, probe_media
 from shared.project_config import CONFIG
+from shared.video_colors import to_rgb
+from shared.video_decoding import SEEK_MARGIN, decode_frames
 
 FILM_ITEMS = {
     "episode",
@@ -37,6 +38,16 @@ def read_timeline(path):
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise Stop(f"cannot read {path}: {error}") from error
+
+
+def group_nearby_frames(frames, largest_gap):
+    groups = []
+    for frame in sorted(frames):
+        if groups and frame - groups[-1][-1] <= largest_gap:
+            groups[-1].append(frame)
+        else:
+            groups.append([frame])
+    return groups
 
 
 def check_film_items(config):
@@ -117,8 +128,10 @@ class Film:
         self.grades = {part.name: result["grade"][part.name] for part in self.matched_parts()}
         self.color_settings = result["settings"]
 
-    def decode(self, part, last_frame=None):
-        for number, picture in decode_clip(part.path, last_frame):
+    def decode(self, part, first_frame=0, last_frame=None):
+        filters = to_rgb(part.video, f"w={WIDTH}", f"h={HEIGHT}")
+        frames = decode_frames(part.path, (WIDTH, HEIGHT), filters, part.frame_times, first_frame, last_frame)
+        for number, picture in frames:
             yield number, part.adjust_position(picture)
 
     def grade_picture(self, part, clip_frame, picture, grades, color_settings):
@@ -136,8 +149,8 @@ class Film:
 
     def read_frames(self, part, clip_frames):
         missing = set(clip_frames) - set(part.sampled_frames)
-        if missing:
-            decoded = self.decode(part, max(missing))
+        for group in group_nearby_frames(missing, 2 * SEEK_MARGIN * part.frame_rate):
+            decoded = self.decode(part, group[0], group[-1])
             part.sampled_frames |= {number: picture for number, picture in decoded if number in missing}
         return [part.sampled_frames[number] for number in clip_frames]
 

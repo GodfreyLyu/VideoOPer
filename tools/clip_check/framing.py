@@ -1,7 +1,7 @@
 import numpy as np
 
-from clip_check.clip_frames import WIDTH
 from clip_check.suspects import flagged_ranges
+from shared.measuring_canvas import CANVAS_WIDTH
 
 BLACK = 14
 SURE_HAND = 0.5
@@ -45,7 +45,7 @@ def find_extra_hands(clip, source, suspects):
 
 def leaves_the_frame(face):
     x, y, size = face
-    return y - size * 0.75 < 0 or x - size * 0.6 < 0 or x + size * 0.6 > WIDTH
+    return y - size * 0.75 < 0 or x - size * 0.6 < 0 or x + size * 0.6 > CANVAS_WIDTH
 
 
 def find_cropped_heads(clip, suspects):

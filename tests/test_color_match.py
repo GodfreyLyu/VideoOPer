@@ -19,7 +19,7 @@ from color_match.grade_solver import (
     solve_skin,
 )
 from color_match.grading import blend_halves, grade_other_scene, match_clip_colors
-from shared.ffmpeg import count_decoded_frames
+from shared.ffmpeg import decode_and_count_frames
 
 SKIN, WALL, CLOTH = (0.84, 0.66, 0.55), (0.8, 0.78, 0.72), (0.81, 0.63, 0.33)
 ACCENT = {"name": "cloth", "hue": [18, 26, 45, 51], "y": [0.5, 0.55, 0.93, 0.97]}
@@ -189,7 +189,7 @@ class DemoTest(support.unittest.TestCase):
         support.run_successfully(
             support.run_tool("match_colors.py", clips / "S02.mp4", "--ref", reference, "--apply", "--out", out)
         )
-        frames = [count_decoded_frames(file) for file in (out / "S02_Color.mp4", clips / "S02.mp4")]
+        frames = [decode_and_count_frames(file)[0] for file in (out / "S02_Color.mp4", clips / "S02.mp4")]
         self.assertEqual(frames[0], frames[1])
         self.assertTrue((out / "board.jpg").is_file())
 

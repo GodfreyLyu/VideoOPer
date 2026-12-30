@@ -3,6 +3,7 @@ import shutil
 from episode_pack.delivery_folder import OPENING, SILENT, SILENT_OPENING, WITH_SOUND
 from episode_pack.video_encoding import DIALOGUE_SOUND, STANDARD_COLORS, WITHOUT_METADATA
 from shared.ffmpeg import run_ffmpeg
+from shared.video_colors import BT709_LABELS
 
 PICTURE_ONLY = ("-map", "0:v:0")
 PICTURE_AND_DIALOGUE = ("-map", "0:v:0", "-map", "1:a:0")
@@ -27,7 +28,7 @@ def export_film_with_sound(delivery):
 def export_silent_opening(delivery):
     """Lets FFmpeg encode the first frames of the film as a file of their own."""
     folder = delivery.folder
-    encoding = ("-c:v", "libx264", "-preset", "slow", "-crf", "12", *STANDARD_COLORS)
+    encoding = ("-vf", BT709_LABELS, "-c:v", "libx264", "-preset", "slow", "-crf", "12", *STANDARD_COLORS)
     frames = ("-frames:v", delivery.opening_frames)
     run_ffmpeg("-n", "-i", folder.video(SILENT), *PICTURE_ONLY, *frames, *encoding, folder.video(SILENT_OPENING))
 

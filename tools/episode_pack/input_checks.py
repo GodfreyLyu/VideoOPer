@@ -3,7 +3,7 @@ from episode_pack.dialogue_tracks import load_dialogue
 from episode_pack.pack_config import file_in_project
 from episode_pack.project_files import collect_project_files
 from shared.errors import Stop
-from shared.ffmpeg import count_decoded_frames, decodes_without_errors, probe_media
+from shared.ffmpeg import decode_and_count_frames, probe_media
 from shared.project_config import CONFIG
 
 
@@ -20,13 +20,14 @@ def load_picture(config):
     path = file_in_project(config.picture)
     media = probe_media(path)
     check_picture_format(media)
-    picture = Picture(path, media["video"]["fps"], count_decoded_frames(path), bool(media["sound_streams"]))
+    frames, decodes_cleanly = decode_and_count_frames(path)
+    picture = Picture(path, media["video"]["fps"], frames, bool(media["sound_streams"]))
     if abs(picture.seconds - media["duration"]) > 1.5 / picture.frame_rate:
         raise Stop(
             f"the frame rate is uneven: {picture.frame_count} frames at {picture.frame_rate:g} fps, "
             f"but {media['duration']} s long"
         )
-    if not decodes_without_errors(path):
+    if not decodes_cleanly:
         raise Stop("the final picture has decoding errors")
     return picture
 
@@ -45,7 +46,7 @@ def load_source(config, picture, opening_frames):
         raise Stop("the source has no picture")
     start = float(config.source_from_s)
     main_seconds = (picture.frame_count - opening_frames) / picture.frame_rate
-    return Source(path, start, max(0, main_seconds - (media["duration"] - start)))
+    return Source(path, start, max(0, main_seconds - (media["duration"] - start)), media["video"])
 
 
 def check_inputs(config, folder, is_rebuild):

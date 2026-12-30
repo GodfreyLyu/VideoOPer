@@ -2,7 +2,7 @@ import csv
 
 from film_join.dialogue import write_dialogue_wav
 from shared.errors import Stop
-from shared.ffmpeg import count_stored_frames, decodes_without_errors, run_ffmpeg
+from shared.ffmpeg import decode_and_count_frames, run_ffmpeg
 from shared.files import sha256_of, write_json
 from shared.project_config import path_in_project
 from shared.wording import counted
@@ -24,8 +24,8 @@ def write_preview(file, picture, dialogue_file, start, seconds):
 
 
 def check_picture_is_complete(picture, expected):
-    frames = count_stored_frames(picture)
-    if frames != expected or not decodes_without_errors(picture):
+    frames, decodes_cleanly = decode_and_count_frames(picture)
+    if frames != expected or not decodes_cleanly:
         raise Stop(f"the joined picture is incomplete: {counted(frames, 'frame')}, {expected} expected")
 
 

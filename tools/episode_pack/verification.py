@@ -9,13 +9,7 @@ from episode_pack.comparison_video import COMPARISON_SIZE
 from episode_pack.delivery_folder import COMPARISON, OPENING, SILENT, SILENT_OPENING, WITH_SOUND
 from episode_pack.dialogue_tracks import read_stereo_wav
 from shared.errors import Stop
-from shared.ffmpeg import (
-    call_ffmpeg,
-    count_decoded_frames,
-    decodes_without_errors,
-    probe_media,
-    run_ffmpeg,
-)
+from shared.ffmpeg import call_ffmpeg, decode_and_count_frames, probe_media, run_ffmpeg
 from shared.project_config import CONFIG
 from shared.sound import FULL_SCALE, SAMPLE_RATE, SILENCE
 
@@ -48,8 +42,8 @@ def describe_video(video):
 
 def inspect_video(path):
     media = probe_media(path)
-    frames, has_sound = count_decoded_frames(path), bool(media["sound_streams"])
-    decodes_cleanly = decodes_without_errors(path)
+    frames, decodes_cleanly = decode_and_count_frames(path)
+    has_sound = bool(media["sound_streams"])
     record = {
         "frames": frames,
         "sound": has_sound,

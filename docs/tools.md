@@ -25,6 +25,8 @@ Results go to `review/QC_<clip name>/`, one level above the clip:
 | `sheet.jpg` | One picture with the suspect moments first, hands and face enlarged, next to the source and the face reference |
 | `qc.json` | All numbers. Usually no need to read it |
 
+Every frame is fitted into 720×1280, with black bars where the shape differs, and all pixel numbers refer to that size. No frames are written to disk.
+
 **Checked automatically:** early or late motion, where both hands land, size of the person, flashes, freezes, jumps, pops in a small area, black edges, a head leaving the frame, number of hands.
 
 **Not checked:** number of fingers and fused fingers, whether contact looks real, the age and likeness of the face. It can miss a single hand in the wrong place, a hidden hand, or very small motion. Findings with "low" confidence are mostly false alarms.
@@ -137,8 +139,8 @@ Every script in `tools/` starts the package that does the work:
 | `pack_episode.py` | `episode_pack/` | `command_line.py` |
 | `create_project.py` | none, it is one file | |
 
-- `shared/` holds what several tools need: the default configuration (`project_config.py`), calls to FFmpeg (`ffmpeg.py`), sound, fonts and drawing of the contact sheets.
-- `vision/` locates hands, faces and bodies with Apple's Vision framework. `apple_vision.swift` is compiled into `tools/.build/` on first use.
+- `shared/` holds what several tools need: the default configuration (`project_config.py`), calls to FFmpeg (`ffmpeg.py`), decoding video into pictures with exact frame numbers (`video_decoding.py`), reading and labeling colors (`video_colors.py`), the 720×1280 picture that all measurements use (`measuring_canvas.py`), sound, fonts and drawing of the contact sheets.
+- `vision/` locates hands, faces and bodies with Apple's Vision framework. `apple_vision.swift` is compiled into `tools/.build/` on first use. The clip check sends it decoded frames through a pipe and keeps what it found in `tools/.build/people_cache/`, so a second run on the same clip skips that step. Delete the folder to free the space.
 - Each file is named after the one thing it takes care of, such as `film_join/cut_points.py` or `episode_pack/subtitles.py`.
 
 Style of the code: short functions whose names say what they do. A function only has a docstring when it calls something outside Python, such as FFmpeg, the Swift compiler or Apple Vision. If a function seems to need a comment, split it or find a better name.

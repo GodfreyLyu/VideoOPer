@@ -1,18 +1,18 @@
 from itertools import pairwise
 
 from shared.errors import Stop
+from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH
 from shared.project_config import CONFIG
 
-FRAME_WIDTH, FRAME_HEIGHT = 720, 1280
 SMALLEST_PATCH = 16
 ACCENT_ITEMS = {"name", "hue", "y"}
 OPTIONAL_ACCENT_ITEMS = {"measure_from"}
 
 
 def check_patch(name, box):
-    is_inside = len(box) == 4 and 0 <= box[0] < box[2] <= FRAME_WIDTH and 0 <= box[1] < box[3] <= FRAME_HEIGHT
+    is_inside = len(box) == 4 and 0 <= box[0] < box[2] <= CANVAS_WIDTH and 0 <= box[1] < box[3] <= CANVAS_HEIGHT
     if not is_inside:
-        raise Stop(f"patch {name} must be [left, top, right, bottom] within 720x1280, not {box}")
+        raise Stop(f"patch {name} must be [left, top, right, bottom] within {CANVAS_WIDTH}x{CANVAS_HEIGHT}, not {box}")
     if min(box[2] - box[0], box[3] - box[1]) < SMALLEST_PATCH:
         raise Stop(f"patch {name} is too small, each side needs at least {SMALLEST_PATCH}")
 

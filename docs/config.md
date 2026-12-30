@@ -37,7 +37,7 @@ Environment variables: `VIDEOOPER_ROOT` sets the project folder, `FF` the FFmpeg
 }
 ```
 
-- `patches`: at least one, two are steadier. Choose neutral background that is always visible and that nobody covers. Written as `[left, top, right, bottom]` in a 720×1280 frame, whatever the size of the film.
+- `patches`: at least one, two are steadier. Choose neutral background that is always visible and that nobody covers. Written as `[left, top, right, bottom]` in a 720×1280 frame, whatever the size of the film. Pictures of another shape are fitted into it with black bars.
 - `accent`: optional. One object whose color must stay the same. `hue` takes four rising numbers: starts, fully in, fully in until, ends. Hue here is the angle between blue difference and red difference. Mustard yellow is about 30 to 40, skin about 50 to 75. `y` gives the vertical range in the same way, with 0 at the top and 1 at the bottom. If hands often cover the upper part of the object, use `measure_from` to set the height below which it is measured.
 - `skin`: how far skin brightness follows the reference. Default `0.5`, `0` leaves it alone.
 - `brightness`: how far brightness follows the reference. Default `1.0`.
