@@ -14,7 +14,7 @@ EXAMPLE = """{
  "color_match": {"reference": "EP01/Phase4/S01.mp4@2"},
  "color": null,
  "voice": [
-  {"name": "Line1_A", "text": "What is said", "file": "EP01/Phase3/audio/a_1.wav", "at": 0.2},
+  {"name": "Line1_A", "text": "What is said", "file": "EP01/Phase3/audio/a_1.wav", "at": 0.2, "follow_mouth": true},
   {"name": "Line2_B", "text": "What is said", "file": "EP01/Phase3/audio/b_1.wav", "pieces": [[0, 0.43, 4.9], [0.45, 1.2, 5.35]], "lips": true}
  ],
  "loudness": null,
@@ -34,4 +34,5 @@ Notes (do not put these in the file)
    match_color   whether the part takes part in the color match, by default every part with source does
  color_match     reference for the color match. The sample areas can be changed here too, see docs/config.md. Put the color.json that match_colors.py writes into color
  voice           one entry per line. at is the moment it starts, pieces is a list of [from, to, film second] cut from the recording. lips set to true compares the line with the sound that came with the clip; if the clip was changed later and has no sound, give the path of the original clip
+   follow_mouth  set to true looks at the mouth in the picture under the line (Apple Vision, so macOS only) and moves the line when mouth and voice clearly agree, by at most 0.25 s (see lips in docs/config.md). Otherwise the line stays where it is, is compared with the sound of the clip as with lips, and the report asks you to watch it. Lines shorter than about 3 s are never moved
  loudness        overall loudness, for example -17.7. null leaves it alone"""

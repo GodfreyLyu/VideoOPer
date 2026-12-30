@@ -354,10 +354,11 @@ class SharedRecordsTest(support.TemporaryFolderTest, support.StopTest):
 class ProjectZipTest(support.unittest.TestCase):
     def test_holds_every_package_that_the_tools_import(self):
         packages = {name.split("/")[2] for name in find_tool_files() if name.count("/") == 3}
-        self.assertEqual(packages, {"shared", "episode_pack", "film_join", "color_match"})
+        self.assertEqual(packages, {"shared", "episode_pack", "film_join", "color_match", "vision"})
+        self.assertIn("videooper/tools/vision/apple_vision.swift", find_tool_files())
         for path in find_tool_files().values():
-            if path.suffix == ".py":
-                self.assertNotIn("from vision", path.read_text(encoding="utf-8"), path)
+            self.assertNotIn("from face_check", path.read_text(encoding="utf-8"), path)
+            self.assertNotIn("from clip_check", path.read_text(encoding="utf-8"), path)
 
 
 class DemoTest(support.TemporaryFolderTest):

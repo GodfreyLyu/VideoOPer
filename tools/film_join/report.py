@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from film_join.lip_sync import describe_lip_sync
+from film_join.mouth_alignment import describe_mouth_alignment
 from film_join.seam_sheet import describe_seam
 
 ADJUSTMENTS = {
@@ -40,6 +41,9 @@ def film_overview(film, dialogue, lip_syncs):
         *(timeline_row(film, part) for part in film.parts),
         "",
     ]
+    mouths = [describe_mouth_alignment(line.name, line.mouth) for line in dialogue.lines if line.mouth]
+    if mouths:
+        lines += [*mouths, ""]
     if lip_syncs:
         lines += [*(describe_lip_sync(name, sync) for name, sync in lip_syncs.items()), ""]
     return lines

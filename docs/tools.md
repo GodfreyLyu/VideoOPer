@@ -27,7 +27,9 @@ Results go to `review/QC_<clip name>/`, one level above the clip:
 
 Every frame is fitted into 720×1280, with black bars where the shape differs, and all pixel numbers refer to that size. No frames are written to disk.
 
-**Checked automatically:** early or late motion, where both hands land, size of the person, flashes, freezes, jumps, pops in a small area, black edges, a head leaving the frame, number of hands.
+**Checked automatically:** early or late motion, where both hands land, size of the person, whether the mouth opens and closes as in the source, flashes, freezes, jumps, pops in a small area, black edges, a head leaving the frame, number of hands.
+
+**Lips.** The opening of the mouth is the gap between the inner lips divided by the distance between the eyes, smoothed over a few frames. The clip check compares it with the source and reports how well the two match and how much later or earlier the clip is. It is only compared when a mouth is found in at least half of both, so shots without a face say "not compared". It cannot tell whether the lips form the right sounds.
 
 **Not checked:** number of fingers and fused fingers, whether contact looks real, the age and likeness of the face. It can miss a single hand in the wrong place, a hidden hand, or very small motion. Findings with "low" confidence are mostly false alarms.
 
@@ -111,7 +113,8 @@ Joins the clips listed in one timeline file, smooths the seams, applies the grad
 
 - **Reviewing.** Read the seam table in `report.md`, look at `Joins.jpg` once, then watch `Preview.mp4` at normal speed.
 - **Picture.** Except for `dissolve_s`, only original frames of the clips are used, without interpolation or blending. `ease_s` moves the picture by a few pixels after a seam, at most 14 (at a width of 720). Two parts that follow the source may not dissolve into each other, because the motion would ghost.
-- **Lips.** `lips` compares a line with the sound that came with the clip, since the model shaped the lips to that sound. If the clip has no sound, give the path of the original clip. The tool does not look at the mouth, so still watch it at normal speed.
+- **Lips.** `lips` compares a line with the sound that came with the clip, since the model shaped the lips to that sound. If the clip has no sound, give the path of the original clip.
+- **Following the mouth.** With `"follow_mouth": true` the tool looks at the mouth in the picture under the line with Apple Vision (macOS only) and compares its opening with the loudness of the voice. When several windows of speech clearly agree, the line is moved by at most 0.25 s before the mix, the loudness and `pack.json`. The move is listed in `report.md`, `join.json` and `Timeline.csv`. When they do not agree, the line stays where it is, is compared with the sound of the clip as with `lips`, and the report asks you to watch it. Lines shorter than about 3 s are never moved. The thresholds are under `lips` in [Configuration](config.md) and have not been tried on real faces yet. Still watch the lips at normal speed.
 - **Not included.** Local repairs such as pasting a face, filling an edge or fixing a mouth. Repair the clip first, export it without loss, and then put it in the timeline.
 
 ![Seams side by side, drawn by the demo script](images/joins.jpg)
@@ -146,7 +149,7 @@ Every script in `tools/` starts the package that does the work:
 | `pack_episode.py` | `episode_pack/` | `command_line.py` |
 | `create_project.py` | none, it is one file | |
 
-- `shared/` holds what several tools need: the default configuration (`project_config.py`), calls to FFmpeg (`ffmpeg.py`), decoding video into pictures with exact frame numbers (`video_decoding.py`), reading and labeling colors (`video_colors.py`), the 720×1280 picture that all measurements use (`measuring_canvas.py`), sound, fonts and drawing of the contact sheets.
+- `shared/` holds what several tools need: the default configuration (`project_config.py`), calls to FFmpeg (`ffmpeg.py`), decoding video into pictures with exact frame numbers (`video_decoding.py`), reading and labeling colors (`video_colors.py`), the 720×1280 picture that all measurements use (`measuring_canvas.py`), the opening of the mouth (`mouth_opening.py`), the shift between two curves (`curve_matching.py`), sound, fonts and drawing of the contact sheets.
 - `vision/` locates hands, faces and bodies with Apple's Vision framework. `apple_vision.swift` is compiled into `tools/.build/` on first use. The clip check sends it decoded frames through a pipe and keeps what it found in `tools/.build/people_cache/`, so a second run on the same clip skips that step. Delete the folder to free the space.
 - Each file is named after the one thing it takes care of, such as `film_join/cut_points.py` or `episode_pack/subtitles.py`.
 

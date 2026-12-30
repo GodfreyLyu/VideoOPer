@@ -126,7 +126,7 @@ def render_into(folder, picture, film, first, end, is_draft):
 def write_film_records(job, folder, seams):
     lines = job.dialogue.lines
     write_timeline(folder / "Timeline.csv", job.film, lines)
-    write_join_record(folder, job.film, job.file, seams, job.lip_syncs, job.dialogue.loudness, job.warnings)
+    write_join_record(folder, job, seams)
     if not lines:
         return []
     write_pack_config(folder, job.film, job.file, lines)
@@ -156,6 +156,10 @@ def join(job, options):
     print("Folder: " + path_in_project(folder))
 
 
+def needs_sound_comparison(line):
+    return line.lips or (line.mouth is not None and line.mouth.moved_seconds is None)
+
+
 def run():
     options = parse_arguments()
     if options.example:
@@ -166,7 +170,7 @@ def run():
     if options.seams:
         print("\n".join(find_cut_points(job.film)))
         return
-    lines_to_compare = [line for line in job.dialogue.lines if line.lips]
+    lines_to_compare = [line for line in job.dialogue.lines if needs_sound_comparison(line)]
     job.lip_syncs = {line.name: compare_with_clip_sound(job.film, line) for line in lines_to_compare}
     if options.check:
         overview = film_overview(job.film, job.dialogue, job.lip_syncs)

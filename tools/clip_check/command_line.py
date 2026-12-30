@@ -10,6 +10,7 @@ from clip_check.framing import check_framing
 from clip_check.hand_area import find_hand_area, parse_hand_area
 from clip_check.hand_position import compare_hand_position
 from clip_check.hand_timing import compare_hand_timing
+from clip_check.mouth_movement import compare_mouth_movement
 from clip_check.person_size import compare_person_size
 from clip_check.picture_stability import check_picture_stability
 from clip_check.report import report_lines
@@ -98,6 +99,7 @@ def compare_with_source(source, clip, hand_area, suspects):
     return {
         "timing": compare_hand_timing(source, clip, hand_area, suspects),
         "position": compare_body(source, clip, suspects),
+        "lips": compare_mouth_movement(source, clip, suspects),
     }
 
 

@@ -46,13 +46,24 @@ func pixelPoints(_ points: [VNRecognizedPoint], in size: CGSize) -> [[Double]] {
 }
 
 func pixelPoints(_ region: VNFaceLandmarkRegion2D?, in size: CGSize) -> [[Double]] {
-  (region?.pointsInImage(imageSize: size) ?? []).map { point in
+  guard let region = region else { return [] }
+  return region.pointsInImage(imageSize: size).prefix(region.pointCount).map { point in
     [rounded(Double(point.x)), rounded(Double(size.height) - Double(point.y))]
   }
 }
 
 func describeFace(_ face: VNFaceObservation, in size: CGSize) -> Json {
   ["box": pixelBox(face.boundingBox, in: size), "conf": Double(face.confidence)]
+}
+
+func describeEyesAndMouth(_ face: VNFaceObservation, in size: CGSize) -> Json {
+  var description = describeFace(face, in: size)
+  guard let landmarks = face.landmarks else { return description }
+  description["le"] = pixelPoints(landmarks.leftEye, in: size)
+  description["re"] = pixelPoints(landmarks.rightEye, in: size)
+  description["lips"] = pixelPoints(landmarks.outerLips, in: size)
+  description["mouth"] = pixelPoints(landmarks.innerLips, in: size)
+  return description
 }
 
 func describeHand(_ hand: VNHumanHandPoseObservation, in size: CGSize) -> Json {
@@ -74,7 +85,7 @@ func describeBody(_ body: VNHumanBodyPoseObservation, in size: CGSize) -> Json {
   return description
 }
 
-/// Asks Apple Vision for the faces, hands and bodies in the image.
+/// Asks Apple Vision for the faces with their eyes and lips, the hands and the bodies in the image.
 func locatePeople(_ image: CGImage) -> Json {
   let faces = VNDetectFaceLandmarksRequest()
   let hands = VNDetectHumanHandPoseRequest()
@@ -83,7 +94,7 @@ func locatePeople(_ image: CGImage) -> Json {
   try? VNImageRequestHandler(cgImage: image, options: [:]).perform([faces, hands, bodies])
   let size = CGSize(width: image.width, height: image.height)
   return [
-    "faces": (faces.results ?? []).map { describeFace($0, in: size) },
+    "faces": (faces.results ?? []).map { describeEyesAndMouth($0, in: size) },
     "hands": (hands.results ?? []).map { describeHand($0, in: size) },
     "bodies": (bodies.results ?? []).map { describeBody($0, in: size) },
   ]
@@ -96,15 +107,11 @@ func findFaceLandmarks(_ image: CGImage) -> Json {
   let largest = request.results?.max { $0.boundingBox.width < $1.boundingBox.width }
   guard let face = largest, let landmarks = face.landmarks else { return [:] }
   let size = CGSize(width: image.width, height: image.height)
-  var description = describeFace(face, in: size)
+  var description = describeEyesAndMouth(face, in: size)
   description["contour"] = pixelPoints(landmarks.faceContour, in: size)
-  description["le"] = pixelPoints(landmarks.leftEye, in: size)
-  description["re"] = pixelPoints(landmarks.rightEye, in: size)
   description["lb"] = pixelPoints(landmarks.leftEyebrow, in: size)
   description["rb"] = pixelPoints(landmarks.rightEyebrow, in: size)
   description["nose"] = pixelPoints(landmarks.nose, in: size)
-  description["lips"] = pixelPoints(landmarks.outerLips, in: size)
-  description["mouth"] = pixelPoints(landmarks.innerLips, in: size)
   return description
 }
 

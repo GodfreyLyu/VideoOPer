@@ -7,13 +7,14 @@ from pathlib import Path
 
 import numpy as np
 
+from film_join.mouth_alignment import MouthAlignment, align_line_to_mouth
 from shared.errors import Stop
 from shared.ffmpeg import call_ffmpeg, run_ffmpeg
 from shared.project_config import PROJECT_FOLDER
 from shared.sound import FULL_SCALE, LOUDEST_SAMPLE, SAMPLE_RATE, audible_range, write_stereo_wav
 
 REQUIRED_ITEMS = ("name", "text", "file")
-OPTIONAL_ITEMS = ("at", "pieces", "gain_db", "lips")
+OPTIONAL_ITEMS = ("at", "pieces", "gain_db", "lips", "follow_mouth")
 FADE = round(0.006 * SAMPLE_RATE)
 CLEARLY_AUDIBLE = 200
 HIGHEST_PEAK = -1.5
@@ -26,6 +27,8 @@ class Line:
     file: str
     lips: bool | str
     samples: np.ndarray
+    follows_mouth: bool = False
+    mouth: MouthAlignment | None = None
 
     @property
     def audible_seconds(self):
@@ -95,13 +98,34 @@ def place_pieces(name, recording, pieces, film_samples):
     return track
 
 
-def place_line(settings, film_samples):
+def place_line(settings, film_samples, shift_seconds=0):
     check_line_items(settings)
     volume = 10 ** ((settings.get("gain_db") or 0) / 20)
     recording = read_recording(settings["file"]) * volume
     pieces = settings.get("pieces") or [[0, None, settings["at"]]]
-    track = place_pieces(settings["name"], recording, pieces, film_samples)
-    return Line(settings["name"], settings["text"], settings["file"], settings.get("lips") or False, track)
+    moved = [[start, end, film_seconds + shift_seconds] for start, end, film_seconds in pieces]
+    track = place_pieces(settings["name"], recording, moved, film_samples)
+    lips, follows_mouth = settings.get("lips") or False, bool(settings.get("follow_mouth"))
+    return Line(settings["name"], settings["text"], settings["file"], lips, track, follows_mouth)
+
+
+def place_moved_line(settings, film_samples, alignment):
+    try:
+        return place_line(settings, film_samples, alignment.moved_seconds)
+    except Stop:
+        alignment.keep_in_place("moving it would run past the film")
+        return place_line(settings, film_samples)
+
+
+def place_line_by_mouth(film, settings, film_samples):
+    line = place_line(settings, film_samples)
+    if not line.follows_mouth:
+        return line
+    alignment = align_line_to_mouth(film, line)
+    if alignment.moved_seconds is not None:
+        line = place_moved_line(settings, film_samples, alignment)
+    line.mouth = alignment
+    return line
 
 
 def check_lines_follow_each_other(lines):
@@ -140,7 +164,7 @@ def choose_volume(loudness, wanted):
 
 def prepare_dialogue(film):
     film_samples = round(film.seconds * SAMPLE_RATE)
-    lines = [place_line(settings, film_samples) for settings in film.config.get("voice") or []]
+    lines = [place_line_by_mouth(film, settings, film_samples) for settings in film.config.get("voice") or []]
     if not lines:
         return Dialogue([])
     check_lines_follow_each_other(lines)

@@ -14,13 +14,19 @@ from shared.project_config import CONFIG_NAME, PROJECT_FOLDER, REPOSITORY, TOOLS
 
 TOOLS_IN_ZIP = "videooper/tools"
 SCRIPTS = ("pack_episode.py", "join_film.py", "match_colors.py")
-PACKAGES = ("shared", "episode_pack", "film_join", "color_match")
+PACKAGES = ("shared", "episode_pack", "film_join", "color_match", "vision")
+SOURCE_SUFFIXES = (".py", ".swift")
 REPOSITORY_FILES = ("LICENSE", "requirements.txt")
 ALREADY_COMPRESSED = (".mp4", ".png", ".jpg", ".zip")
 
 
 def find_tool_files():
-    modules = [path for package in PACKAGES for path in sorted((TOOLS_FOLDER / package).glob("*.py"))]
+    modules = [
+        path
+        for package in PACKAGES
+        for path in sorted((TOOLS_FOLDER / package).iterdir())
+        if path.suffix in SOURCE_SUFFIXES
+    ]
     tools = [TOOLS_FOLDER / script for script in SCRIPTS] + modules
     files = {f"{TOOLS_IN_ZIP}/{path.relative_to(TOOLS_FOLDER).as_posix()}": path for path in tools}
     for name in REPOSITORY_FILES:

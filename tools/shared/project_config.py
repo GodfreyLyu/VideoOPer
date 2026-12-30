@@ -50,6 +50,16 @@ DEFAULTS = {
         "flash": 1.2,
         "jump": 2.6,
         "pop": 2.8,
+        "lips_seen": 0.5,
+        "lips_match": 0.5,
+        "lips_lag_s": 0.10,
+    },
+    "lips": {
+        "least_match": 0.3,
+        "second_peak_ratio": 1.5,
+        "least_windows": 3,
+        "agree_frames": 2,
+        "largest_shift_s": 0.25,
     },
     "color_match": {"patches": {}, "accent": None, "skin": 0.5, "brightness": 1.0},
 }
