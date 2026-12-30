@@ -59,7 +59,7 @@ class SoundTest(support.TemporaryFolderTest):
 
 class FfmpegTest(support.TemporaryFolderTest, support.StopTest):
     def test_describes_a_clip(self):
-        media = probe_media(support.PROJECT_FOLDER / support.small_clip("sound.mp4", seconds=1, sound=True))
+        media = probe_media(support.PROJECT_FOLDER / support.small_clip("one_second_sound.mp4", seconds=1, sound=True))
         self.assertEqual(media["video"], {"codec": "h264", "size": [90, 160], "fps": 24.0, "pix": "yuv420p"})
         self.assertEqual(media["sound_streams"], 1)
         self.assertAlmostEqual(media["duration"], 1, delta=0.1)
