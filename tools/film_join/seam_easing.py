@@ -10,14 +10,14 @@ MEASURING_WIDTH, MEASURING_HEIGHT = 360, 640
 LARGEST_SHIFT = 14 * FILM_PIXELS_PER_REPORT_PIXEL
 
 
-def read_brightness(film, part, clip_frames):
+def read_brightness_of_two_frames(film, part, first):
     return [
         cv2.resize(
             split_luma_chroma(film.finished_picture(part, number, picture))[0],
             (MEASURING_WIDTH, MEASURING_HEIGHT),
             interpolation=cv2.INTER_AREA,
         ).astype(np.float32)
-        for number, picture in film.decode(part, min(clip_frames), max(clip_frames))
+        for number, picture in film.decode(part, first, first + 1)
     ]
 
 
@@ -26,8 +26,8 @@ def read_frames_at_seam(film, previous, part):
     first = film.clip_frame(part, part.first_frame)
     if last < 1 or first + 1 >= part.frame_count:
         raise Stop(f"too few frames around the seam of {part.name} for ease_s")
-    before_last, last = read_brightness(film, previous, (last - 1, last))
-    first, after_first = read_brightness(film, part, (first, first + 1))
+    before_last, last = read_brightness_of_two_frames(film, previous, last - 1)
+    first, after_first = read_brightness_of_two_frames(film, part, first)
     return before_last, last, first, after_first
 
 

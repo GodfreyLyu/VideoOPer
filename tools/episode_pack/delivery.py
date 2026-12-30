@@ -19,6 +19,7 @@ class Picture:
     frame_rate: float
     frame_count: int
     has_sound: bool
+    video: dict
 
     @property
     def seconds(self):
@@ -30,7 +31,7 @@ class Source:
     path: Path
     start_seconds: float
     missing_seconds: float
-    video: dict | None = None
+    video: dict
 
 
 @dataclass

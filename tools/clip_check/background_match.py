@@ -70,9 +70,10 @@ def match_background(clip, approved_at):
     path, _, seconds = approved_at.partition("@")
     seconds = float(seconds) if seconds else 0
     approved = read_approved_picture(path, seconds)
+    frames = (0, clip.count // 2, clip.count - 1)
     comparisons = [
-        compare_with_approved(clip.pictures[frame], background_mask(clip.joints[frame]), approved)
-        for frame in (0, clip.count // 2, clip.count - 1)
+        compare_with_approved(picture, background_mask(clip.joints[frame]), approved)
+        for frame, picture in zip(frames, clip.pictures_of_frames(frames), strict=True)
     ]
     comparisons = [comparison for comparison in comparisons if comparison]
     if not comparisons:

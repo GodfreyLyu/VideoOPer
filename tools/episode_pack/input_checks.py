@@ -6,6 +6,8 @@ from shared.errors import Stop
 from shared.ffmpeg import decode_and_count_frames, probe_media
 from shared.project_config import CONFIG
 
+BT709_OR_UNTAGGED = {"matrix": ("bt709", None), "range": ("tv", None)}
+
 
 def check_picture_format(media):
     video = media["video"]
@@ -14,6 +16,13 @@ def check_picture_format(media):
         raise Stop(f"the final picture must be {width}x{height} H.264 yuv420p, not {video}")
     if media["duration"] is None or not video["fps"]:
         raise Stop("cannot read the duration or frame rate of the picture")
+    check_picture_colors(video["colors"])
+
+
+def check_picture_colors(colors):
+    if any(colors[tag] not in allowed for tag, allowed in BT709_OR_UNTAGGED.items()):
+        found = f"{colors['matrix'] or 'untagged'} with {colors['range'] or 'untagged'} range"
+        raise Stop(f"the final picture must have BT.709 colors with limited range, not {found}")
 
 
 def load_picture(config):
@@ -21,7 +30,7 @@ def load_picture(config):
     media = probe_media(path)
     check_picture_format(media)
     frames, decodes_cleanly = decode_and_count_frames(path)
-    picture = Picture(path, media["video"]["fps"], frames, bool(media["sound_streams"]))
+    picture = Picture(path, media["video"]["fps"], frames, bool(media["sound_streams"]), media["video"])
     if abs(picture.seconds - media["duration"]) > 1.5 / picture.frame_rate:
         raise Stop(
             f"the frame rate is uneven: {picture.frame_count} frames at {picture.frame_rate:g} fps, "

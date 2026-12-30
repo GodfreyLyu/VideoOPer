@@ -173,6 +173,8 @@ class ContactSheet:
 
 def write_contact_sheet(file, clip, source, hand_area, events, source_start, title, reference_face):
     moments = choose_moments(events, clip.duration)
+    for frames in (clip, source) if source else (clip,):
+        frames.keep_pictures_at([moment.seconds for moment in moments])
     sheet = ContactSheet(clip, source, hand_area, source_start)
     sheet.draw_legend(title)
     if reference_face:

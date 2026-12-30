@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -7,7 +8,7 @@ import numpy as np
 import support
 
 from clip_check.background_match import compare_with_approved
-from clip_check.clip_frames import JOINTS, WRISTS, ClipFrames
+from clip_check.clip_frames import JOINTS, WRISTS, ClipFrames, open_clip, read_half_size_frames
 from clip_check.command_line import choose_source_interval, compare_body
 from clip_check.framing import check_framing, find_black_edges
 from clip_check.hand_area import find_hand_area, parse_hand_area
@@ -74,6 +75,26 @@ def person(wrists_right=0, scale=1.0):
 
 def kinds(suspects):
     return [moment["kind"] for moment in suspects.in_time_order()]
+
+
+class ClipPicturesTest(support.StopTest):
+    def setUp(self):
+        self.path = support.PROJECT_FOLDER / support.small_clip()
+
+    def test_stops_when_the_interval_holds_no_frames(self):
+        empty = open_clip(self.path, (5, 6))
+        self.assert_stops("has only 0 frames", read_half_size_frames, empty, mock.Mock())
+
+    def test_decodes_full_size_pictures_again_when_asked(self):
+        video = open_clip(self.path)
+        everything = list(video.pictures())
+        sent = mock.Mock()
+        self.assertEqual(read_half_size_frames(video, sent).shape, (48, 640, 360, 3))
+        self.assertEqual(sent.send.call_count, 48)
+        again = video.pictures_of_frames({3, 30})
+        self.assertEqual(sorted(again), [3, 30])
+        for frame, picture in again.items():
+            self.assertTrue(np.array_equal(picture, everything[frame]), frame)
 
 
 class SuspectsTest(support.unittest.TestCase):

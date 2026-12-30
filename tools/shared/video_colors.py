@@ -1,12 +1,29 @@
 UNTAGGED_MATRIX = "bt709"
 UNTAGGED_RANGE = "tv"
+WITHOUT_COLOR_MATRIX = (
+    "rgb",
+    "bgr",
+    "gbr",
+    "argb",
+    "abgr",
+    "0rgb",
+    "0bgr",
+    "x2rgb",
+    "x2bgr",
+    "gray",
+    "ya",
+    "pal",
+    "mono",
+    "xyz",
+    "bayer",
+)
 BT709_LABELS = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 RGB_TO_BT709 = f"scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,{BT709_LABELS}"
 BT709_TAGS = ("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv")
 
 
-def is_yuv(video):
-    return video["pix"].startswith(("yuv", "nv"))
+def uses_color_matrix(video):
+    return not video["pix"].startswith(WITHOUT_COLOR_MATRIX)
 
 
 def has_full_range(video):
@@ -14,7 +31,7 @@ def has_full_range(video):
 
 
 def conversion_options(video):
-    if not is_yuv(video):
+    if not uses_color_matrix(video):
         return []
     colors = video["colors"]
     matrix = [] if colors["matrix"] else [f"in_color_matrix={UNTAGGED_MATRIX}"]

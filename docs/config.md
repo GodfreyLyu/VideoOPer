@@ -14,7 +14,7 @@ It sits at the top of a video project, and the tools find the project by it. Onl
 | `loudness_range` | `[-21, -14]` | Warns when the overall loudness of the dialogue (LUFS) is outside this range |
 | `records` | `manifest.json`, `Handoff.md`, `archive` | Records written while packing: `manifest` is the file list, `handoff` the handoff record, `archive` the folder for old versions |
 
-Environment variables: `VIDEOOPER_ROOT` sets the project folder, `FF` the FFmpeg program, `FONT` the font, `PY` the Python program.
+Environment variables: `VIDEOOPER_ROOT` sets the project folder, `FF` the FFmpeg program, `FONT` the font, `PY` the Python program, `VIDEOOPER_PEOPLE_CACHE` the folder where the clip check keeps what Apple Vision found.
 
 ## The lead's face: `face`
 

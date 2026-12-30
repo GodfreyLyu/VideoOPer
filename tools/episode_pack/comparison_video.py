@@ -10,8 +10,8 @@ FIT_HALF = ("w=540", "h=960", "force_original_aspect_ratio=decrease", "flags=are
 TO_BT709 = ("out_color_matrix=bt709", "out_range=tv")
 
 
-def fit_half(*color_options):
-    scale = ":".join([*FIT_HALF, *color_options, *TO_BT709])
+def fit_half(video):
+    scale = ":".join([*FIT_HALF, *conversion_options(video), *TO_BT709])
     return f"scale={scale},pad=540:960:(ow-iw)/2:(oh-ih)/2:color={BACKGROUND},setsar=1"
 
 
@@ -36,7 +36,7 @@ def opening_placeholder(delivery):
 def source_half(delivery):
     main_frames = delivery.picture.frame_count - delivery.opening_frames
     return (
-        f"[0:v]fps={delivery.picture.frame_rate:g},{fit_half(*conversion_options(delivery.source.video))},trim=end_frame={main_frames},"
+        f"[0:v]fps={delivery.picture.frame_rate:g},{fit_half(delivery.source.video)},trim=end_frame={main_frames},"
         f"setpts=PTS-STARTPTS,format=yuv420p[r];{opening_placeholder(delivery)},"
         f"tpad=stop_mode=clone:stop_duration={delivery.source.missing_seconds + 1:.3f}[l];"
     )
@@ -46,7 +46,7 @@ def side_by_side(delivery):
     source_title = text_filter("Source", 22, 20, 28, SOURCE_COLOR)
     film_title = text_filter(f"{delivery.config.episode} film", 562, 20, 28, FILM_COLOR)
     return (
-        f"[1:v]{fit_half()},format=yuv420p[n];[l][n]hstack=2:shortest=1,"
+        f"[1:v]{fit_half(delivery.picture.video)},format=yuv420p[n];[l][n]hstack=2:shortest=1,"
         f"pad=1080:1030:0:70:color={BACKGROUND},{source_title},{film_title},{clock_filter()},{BT709_LABELS}[v]"
     )
 

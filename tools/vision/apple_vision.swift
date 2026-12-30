@@ -147,7 +147,7 @@ func describeFramesFromInput(width: Int, height: Int, with describe: @escaping (
   let lock = NSLock()
   let group = DispatchGroup()
   let running = DispatchSemaphore(value: ProcessInfo.processInfo.activeProcessorCount)
-  while let pixels = readExactly(width * height * 3) {
+  while let pixels = autoreleasepool(invoking: { readExactly(width * height * 3) }) {
     let index = lock.withLock { lines.append("{}"); return lines.count - 1 }
     running.wait()
     DispatchQueue.global().async(group: group) {
