@@ -1,0 +1,5 @@
+One continuous live action shot, locked vertical camera, no cuts, exactly the person, clothing, place, light and framing of the start image. The person is the one in the reference portrait @Image 1, and the face stays exactly that face in every frame, also while speaking: [skin and face shape].
+
+From 0 to [a]s: [looks at the other person, mouth closed]. From [a]s to [b]s: speaks one [language] line, lips matching the supplied voice recording @Audio 1 syllable by syllable: "[line]". Speaks softly with small relaxed mouth movements, the cheeks stay smooth, no frown, forehead relaxed. After [b]s the mouth is closed, and [what happens until the end]. Mouth closed before [a]s and after [b]s.
+
+Same hairline and hair in every frame, same clothing, both hands natural with four fingers and one thumb each, [what each hand holds]. Real camera footage, natural skin. Only this voice, the line spoken once, no other words, no music, no ambient sound. No other person, no camera move, no text, no logo.

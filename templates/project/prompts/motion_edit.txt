@@ -1,0 +1,11 @@
+[MOTION, replace per segment]
+Precise live action edit. The supplied video is the sole source of motion, timing, occlusion, body placement, framing and camera angle. One locked vertical 9:16 shot at original real speed, same beginning and ending, no cuts. Preserve the actual hands, fingers, wrists, forearm trajectories and contact exactly frame for frame. [Timing notes for this segment.] Whatever hides the fingers in the source hides them here too. No invented digits, fused hands, new strokes, sliding or repeated holds.
+
+[PERSON, fixed]
+Recast ONLY [who] as the adult in the portrait reference: [face, hair]. Keep the identity steady through every turn. [Clothing, with details that must not drift, for example how many buttons are open.] Maintain the original pose and exact arm locations. Remove [what the original person wore] completely.
+
+[OTHERS AND OBJECTS, fixed]
+[What must keep its color, position, folds and indentations.]
+
+[PLACE, fixed]
+Same room as the scene reference, same positions: [furniture and light]. Remove [clutter]. Clean stable edges around hair and sleeves. Natural skin texture. No talking, text, graphics, logos, camera moves or music.

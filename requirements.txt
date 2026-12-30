@@ -1,0 +1,5 @@
+# Tested with numpy 2.6.0, opencv-python-headless 5.1.0.95, pillow 13.0.0, imageio-ffmpeg 0.8.2, Python 3.12
+numpy
+opencv-python-headless
+pillow
+imageio-ffmpeg

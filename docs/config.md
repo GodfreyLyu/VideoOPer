@@ -1,0 +1,63 @@
+# Configuration: `videooper.json`
+
+It sits at the top of a video project, and the tools find the project by it. Only write the items you want to change, the rest use their defaults. A misspelled item stops the tool instead of being ignored.
+
+## Basics
+
+| Item | Default | Meaning |
+| --- | --- | --- |
+| `project` | empty | Project name, only a label |
+| `size` | `[720, 1280]` | Size of the finished film. 9:16, both sides divisible by 4, for example `[1080, 1920]` |
+| `fps` | `60` | Used when the timeline gives no frame rate |
+| `episode_pattern` | `[A-Za-z]+\d+` | How episode folders are named, as a regular expression |
+| `font` | found automatically | Font file for text on sheets and comparison videos. Set it if your names use a script that the default font does not cover |
+| `loudness_range` | `[-21, -14]` | Warns when the overall loudness of the dialogue (LUFS) is outside this range |
+| `records` | `manifest.json`, `Handoff.md`, `archive` | Records written while packing: `manifest` is the file list, `handoff` the handoff record, `archive` the folder for old versions |
+
+Environment variables: `VIDEOOPER_ROOT` sets the project folder, `FF` the FFmpeg program, `FONT` the font, `PY` the Python program.
+
+## The lead's face: `face`
+
+| Item | Default | Meaning |
+| --- | --- | --- |
+| `name` | `Lead` | Name used in reports |
+| `refs` | empty | Reference portraits, at least one. The first is shown on the sheets. The similarity is the highest one among all of them |
+| `bank` | empty | Folder of the angle bank, made by `check_face.py --make-bank`. Without it, side views and lowered heads cannot be compared |
+| `expect` | empty | What a person should confirm, for example "does the lead look about 30" |
+| `like`, `unlike` | `0.93`, `0.90` | Front views below `like` need a close look, below `unlike` it is probably another face |
+| `same_angle` | `0.86` | Threshold for side views and lowered heads |
+| `mark` | `2.8` | Threshold for dark cheek lines while speaking |
+
+## Color match: `color_match`
+
+```json
+"color_match": {
+  "patches": {"wall": [600, 60, 704, 300], "desk": [80, 1100, 640, 1260]},
+  "accent": {"name": "towel", "hue": [18, 26, 45, 51], "y": [0.56, 0.6, 0.78, 0.8]}
+}
+```
+
+- `patches`: at least one, two are steadier. Choose neutral background that is always visible and that nobody covers. Written as `[left, top, right, bottom]` in a 720×1280 frame, whatever the size of the film.
+- `accent`: optional. One object whose color must stay the same. `hue` takes four rising numbers: starts, fully in, fully in until, ends. Hue here is the angle between blue difference and red difference. Mustard yellow is about 30 to 40, skin about 50 to 75. `y` gives the vertical range in the same way, with 0 at the top and 1 at the bottom. If hands often cover the upper part of the object, use `measure_from` to set the height below which it is measured.
+- `skin`: how far skin brightness follows the reference. Default `0.5`, `0` leaves it alone.
+- `brightness`: how far brightness follows the reference. Default `1.0`.
+
+If the camera or the set changes, write other values under `color_match` in the `film.json` of that film. They apply to that film only.
+
+## Clip check thresholds: `qc`
+
+| Item | Default | Meaning |
+| --- | --- | --- |
+| `lag_s` | `0.10` | Motion that is early or late by more seconds than this is suspect |
+| `position_px` | `[40, 60]` | Horizontal and vertical distance in pixels at which a hand is in a different place, at a width of 720 |
+| `drift_px` | `35` | How far the offset may differ between start and end |
+| `scale` | `0.20` | Difference in size at which the person counts as different |
+| `flash` | `1.2` | Jump in background brightness, in levels, that counts as a flash |
+| `jump`, `pop` | `2.6`, `2.8` | How many times the usual change between two frames, or in one small cell, is suspect. Lower is more sensitive |
+
+## Files the project zip refuses: `private`
+
+- `names`: a file is refused when its name matches one of these regular expressions, ignoring case. The default covers `.mov`, `raw_video`, `compare`, `old_new` and `_preview.`.
+- `folders`: a file is refused when it is in a folder with one of these names, wildcards allowed. The default is `source` and `QC_*`.
+
+A file with exactly the same content as the source footage is refused whatever its name. Your own values replace the defaults, so repeat the ones you still need.

@@ -1,0 +1,12 @@
+# Video projects usually hold footage of real people and large files, so media is not committed. Allow single files when needed
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.m4a
+*.zip
+*.png
+*.jpg
+*.jpeg
+*.webp
+.DS_Store

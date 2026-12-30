@@ -1,0 +1,58 @@
+from episode_pack.delivery import Delivery, Picture, Source
+from episode_pack.dialogue_tracks import load_dialogue
+from episode_pack.pack_config import file_in_project
+from episode_pack.project_files import collect_project_files
+from shared.errors import Stop
+from shared.ffmpeg import count_decoded_frames, decodes_without_errors, probe_media
+from shared.project_config import CONFIG
+
+
+def check_picture_format(media):
+    video = media["video"]
+    width, height = CONFIG["size"]
+    if not video or video["codec"] != "h264" or video["size"] != CONFIG["size"] or video["pix"] != "yuv420p":
+        raise Stop(f"the final picture must be {width}x{height} H.264 yuv420p, not {video}")
+    if media["duration"] is None or not video["fps"]:
+        raise Stop("cannot read the duration or frame rate of the picture")
+
+
+def load_picture(config):
+    path = file_in_project(config.picture)
+    media = probe_media(path)
+    check_picture_format(media)
+    picture = Picture(path, media["video"]["fps"], count_decoded_frames(path), bool(media["sound_streams"]))
+    if abs(picture.seconds - media["duration"]) > 1.5 / picture.frame_rate:
+        raise Stop(
+            f"the frame rate is uneven: {picture.frame_count} frames at {picture.frame_rate:g} fps, "
+            f"but {media['duration']} s long"
+        )
+    if not decodes_without_errors(path):
+        raise Stop("the final picture has decoding errors")
+    return picture
+
+
+def count_opening_frames(config, picture):
+    frames = round(config.opening_s * picture.frame_rate)
+    if not 0 <= frames < picture.frame_count:
+        raise Stop("opening_s is longer than the film")
+    return frames
+
+
+def load_source(config, picture, opening_frames):
+    path = file_in_project(config.source)
+    media = probe_media(path)
+    if not media["video"]:
+        raise Stop("the source has no picture")
+    start = float(config.source_from_s)
+    main_seconds = (picture.frame_count - opening_frames) / picture.frame_rate
+    return Source(path, start, max(0, main_seconds - (media["duration"] - start)))
+
+
+def check_inputs(config, folder, is_rebuild):
+    picture = load_picture(config)
+    opening_frames = count_opening_frames(config, picture)
+    dialogue = load_dialogue(config, picture)
+    source = load_source(config, picture, opening_frames) if config.source and not is_rebuild else None
+    project_files = [] if is_rebuild else collect_project_files(config, picture, source)
+    folder.check_nothing_is_delivered_yet()
+    return Delivery(config, folder, picture, opening_frames, dialogue, source, project_files)

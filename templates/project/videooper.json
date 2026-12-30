@@ -1,0 +1,16 @@
+{
+  "project": "{{PROJECT}}",
+  "size": [720, 1280],
+  "fps": 60,
+  "episode_pattern": "EP\\d+",
+  "face": {
+    "name": "Lead",
+    "refs": [],
+    "bank": "reference/Lead/face_bank",
+    "expect": ""
+  },
+  "color_match": {
+    "patches": {},
+    "accent": null
+  }
+}

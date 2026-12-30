@@ -1,0 +1,12 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+tools/.build/
+# demo projects and your own media are not committed
+/demo*/
+*.mp4
+*.mov
+*.wav
+*.zip
