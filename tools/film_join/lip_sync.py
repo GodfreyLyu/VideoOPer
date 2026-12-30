@@ -5,6 +5,7 @@ import numpy as np
 from shared.ffmpeg import probe_media, run_ffmpeg
 from shared.project_config import PROJECT_FOLDER
 from shared.sound import FULL_SCALE, SAMPLE_RATE
+from shared.wording import late_or_early
 
 STEPS_PER_SECOND = 200
 SEARCH_STEPS = 60
@@ -96,14 +97,10 @@ def compare_with_clip_sound(film, line):
     return measure_lip_sync(line_curve, clip_curve, start, min(end, shared_length / SAMPLE_RATE), part_start)
 
 
-def describe_lag(seconds):
-    return f"{abs(seconds):.2f} s {'late' if seconds > 0 else 'early'}"
-
-
 def describe_overall_lag(seconds):
     if abs(seconds) <= NOTICEABLE_LAG:
         return f"in sync ({abs(seconds):.2f} s off)"
-    return f"**{describe_lag(seconds)}**"
+    return f"**{late_or_early(seconds)}**"
 
 
 def describe_lip_sync(name, sync):
@@ -111,7 +108,7 @@ def describe_lip_sync(name, sync):
         return f"- Lips, {name}: the clip has no sound of its own to compare. Give the original clip in lips"
     if sync.late_seconds is None:
         return f"- Lips, {name}: does not match the sound of the clip. **Watch the lips at normal speed**"
-    exceptions = [f"{describe_lag(lag)} near {at:.2f} s" for at, lag in sync.late_by_time if abs(lag) > NOTICEABLE_LAG]
+    exceptions = [f"{late_or_early(lag)} near {at:.2f} s" for at, lag in sync.late_by_time if abs(lag) > NOTICEABLE_LAG]
     text = f"- Lips, {name}: against the sound of the clip, {describe_overall_lag(sync.late_seconds)} overall"
     text += ", with " + ", ".join(exceptions) if exceptions else ""
     return f"{text}. {sync.readable_windows}/{sync.windows} windows readable"

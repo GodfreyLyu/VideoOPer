@@ -33,9 +33,13 @@ def compile_program():
     os.replace(unfinished, PROGRAM)
 
 
+def vision_is_available():
+    return sys.platform == "darwin" and bool(shutil.which("swiftc"))
+
+
 @cache
 def vision_program():
-    if sys.platform != "darwin" or not shutil.which("swiftc"):
+    if not vision_is_available():
         raise Stop(
             "hands, faces and bodies are located with Apple's Vision framework, which needs macOS "
             "and the Xcode command line tools (xcode-select --install)"

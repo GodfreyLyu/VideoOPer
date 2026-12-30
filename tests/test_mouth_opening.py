@@ -10,6 +10,8 @@ from shared.mouth_opening import (
     smooth_mouth_opening,
 )
 
+WIDTH = 720
+
 
 def ring(center, width, height, count):
     angles = np.linspace(0, 2 * np.pi, count, endpoint=False)
@@ -25,6 +27,13 @@ def face(opening_px=20, eye_distance=80, mouth_points=8, size=200):
     }
 
 
+def smiling_closed_mouth(raised_px):
+    across = np.linspace(175, 225, 6)
+    heights = 290 - raised_px * ((across - 200) / 25) ** 2
+    middle = [[x, y] for x, y in zip(across[1:-1], heights[1:-1], strict=True)]
+    return face() | {"mouth": [[175, heights[0]], *middle, [225, heights[-1]], *middle[::-1]]}
+
+
 def turned(face_points, degrees):
     angle = np.radians(degrees)
     rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
@@ -35,26 +44,34 @@ def turned(face_points, degrees):
 
 class MouthOpeningTest(support.unittest.TestCase):
     def test_divides_the_gap_between_the_lips_by_the_eye_distance(self):
-        self.assertAlmostEqual(mouth_opening(face(opening_px=20, eye_distance=80)), 0.25)
+        self.assertAlmostEqual(mouth_opening(face(opening_px=20, eye_distance=80), WIDTH), 0.25)
 
     def test_reads_any_number_of_lip_points(self):
         for count in (4, 8, 16, 20):
             with self.subTest(count=count):
-                self.assertAlmostEqual(mouth_opening(face(mouth_points=count)), 0.25)
+                self.assertAlmostEqual(mouth_opening(face(mouth_points=count), WIDTH), 0.25)
 
     def test_measures_across_a_tilted_head(self):
-        self.assertAlmostEqual(mouth_opening(turned(face(), 30)), 0.25)
+        self.assertAlmostEqual(mouth_opening(turned(face(), 30), WIDTH), 0.25)
+
+    def test_reads_a_closed_smile_as_closed(self):
+        self.assertAlmostEqual(mouth_opening(smiling_closed_mouth(3), WIDTH), 0, places=6)
+        self.assertAlmostEqual(mouth_opening(turned(smiling_closed_mouth(6), -20), WIDTH), 0, places=6)
+
+    def test_needs_eyes_far_enough_apart_for_the_size_of_the_picture(self):
+        self.assertAlmostEqual(mouth_opening(face(eye_distance=20), WIDTH / 2), 1.0)
+        self.assertTrue(np.isnan(mouth_opening(face(eye_distance=20), WIDTH * 2)))
 
     def test_gives_nothing_without_eyes_mouth_or_a_large_enough_face(self):
         without_mouth = face() | {"mouth": []}
         without_eyes = {name: value for name, value in face().items() if name != "le"}
         for missing in (without_mouth, without_eyes, face(eye_distance=5), {}):
-            self.assertTrue(np.isnan(mouth_opening(missing)))
+            self.assertTrue(np.isnan(mouth_opening(missing, WIDTH)))
 
     def test_follows_the_largest_face_in_each_frame(self):
         small = face(opening_px=40, size=60)
         frames = [{"faces": [small, face()]}, {"faces": []}, {}]
-        np.testing.assert_allclose(mouth_opening_per_frame(frames), [0.25, np.nan, np.nan])
+        np.testing.assert_allclose(mouth_opening_per_frame(frames, WIDTH), [0.25, np.nan, np.nan])
 
 
 class SmoothingTest(support.unittest.TestCase):
@@ -87,8 +104,16 @@ class CurveMatchingTest(support.unittest.TestCase):
         self.assertGreater(peak.height, 0.95)
 
     def test_names_the_second_highest_peak(self):
-        peak = find_peak(np.array([0, 0.5, 0.2, 0.9, 0.3, 0.6, 0]))
-        self.assertEqual((round(peak.shift), peak.height, peak.second_height), (0, 0.9, 0.6))
+        peak = find_peak(np.array([0, 0.7, 0.2, 0.1, 0.4, 0.9, 0.3, 0.1, 0.2, 0]))
+        self.assertEqual((round(peak.shift), peak.height, peak.second_height), (0, 0.9, 0.7))
+
+    def test_a_ripple_next_to_the_best_peak_is_not_a_second_peak(self):
+        peak = find_peak(np.array([0, 0.1, 0.2, 0.5, 0.8, 0.79, 0.9, 0.5, 0.3, 0.2, 0.1]))
+        self.assertTrue(np.isnan(peak.second_height))
+
+    def test_says_when_the_peak_is_at_the_end_of_the_search(self):
+        self.assertTrue(find_peak(np.array([0.1, 0.2, 0.3, 0.4, 0.9])).at_search_limit)
+        self.assertFalse(find_peak(np.array([0.1, 0.9, 0.3])).at_search_limit)
 
     def test_skips_missing_values(self):
         curve = np.sin(np.arange(100.0) / 5)

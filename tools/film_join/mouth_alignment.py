@@ -5,14 +5,14 @@ import numpy as np
 from film_join.lip_sync import part_with_line
 from film_join.mouth_on_screen import mouth_opening_on_screen
 from film_join.speech_envelope import speech_envelope
-from shared.curve_matching import correlation_by_shift, find_peak
+from shared.curve_matching import correlation, correlation_by_shift, find_peak
 from shared.project_config import CONFIG
-from shared.wording import counted
+from shared.wording import counted, late_or_early
+from vision.apple_vision import vision_is_available
 
 LIPS = CONFIG["lips"]
 SEARCH_SECONDS = 0.5
 SPEECH_PADDING_SECONDS = 0.5
-WINDOW_STEP_SECONDS = 0.5
 SHORTEST_WINDOW_SECONDS = 3
 LONGEST_WINDOW_SECONDS = 8
 
@@ -48,6 +48,7 @@ class MouthAlignment:
     agreeing_windows: int = 0
     late_seconds: float | None = None
     moved_seconds: float | None = None
+    whole_line_match: float | None = None
     reason: str = ""
 
     def keep_in_place(self, reason):
@@ -59,6 +60,7 @@ class MouthAlignment:
             "moved_s": self.moved_seconds,
             "late_s": self.late_seconds,
             "agreeing_windows": self.agreeing_windows,
+            "whole_line_match": self.whole_line_match,
             "reason": self.reason or None,
             "windows": [window.as_json() for window in self.windows],
         }
@@ -66,14 +68,23 @@ class MouthAlignment:
 
 def window_length(measured):
     first, end = measured.speech
-    seconds = np.clip((end - first) / measured.frame_rate / 2, SHORTEST_WINDOW_SECONDS, LONGEST_WINDOW_SECONDS)
-    return round(seconds * measured.frame_rate)
+    shortest, longest = [
+        round(seconds * measured.frame_rate) for seconds in (SHORTEST_WINDOW_SECONDS, LONGEST_WINDOW_SECONDS)
+    ]
+    return int(np.clip((end - first) // 2, shortest, longest))
 
 
 def window_starts(measured, length):
     first, end = measured.speech
-    starts = range(first, end - length + 1, round(WINDOW_STEP_SECONDS * measured.frame_rate))
-    return [start for start in starts if np.isfinite(measured.mouth[start : start + length]).all()]
+    return range(first, end - length + 1, length // 2)
+
+
+def mouth_is_visible(measured, start, length):
+    return bool(np.isfinite(measured.mouth[start : start + length]).all())
+
+
+def shortest_line_seconds():
+    return SHORTEST_WINDOW_SECONDS * (LIPS["least_windows"] + 1) / 2 - 2 * SPEECH_PADDING_SECONDS
 
 
 def measure_window(measured, start, length):
@@ -85,9 +96,17 @@ def measure_window(measured, start, length):
     return WindowShift(start_seconds, peak.shift / measured.frame_rate, peak.height, peak.second_height)
 
 
-def measure_windows(measured):
-    length = window_length(measured)
-    return [measure_window(measured, start, length) for start in window_starts(measured, length)]
+def measure_windows(measured, length):
+    starts = window_starts(measured, length)
+    return [measure_window(measured, start, length) for start in starts if mouth_is_visible(measured, start, length)]
+
+
+def whole_line_match(measured, late_seconds):
+    first, end = measured.speech
+    frames = np.arange(len(measured.voice))
+    voice = np.interp(frames + late_seconds * measured.frame_rate, frames, measured.voice, left=np.nan, right=np.nan)
+    match = correlation(measured.mouth[first:end], voice[first:end])
+    return round(match, 3) if np.isfinite(match) else None
 
 
 def agreeing(windows, frame_seconds):
@@ -112,7 +131,7 @@ def reason_not_to_move(windows, frame_seconds):
     least = LIPS["least_windows"]
     strong, clear = strong_windows(windows), clear_windows(windows)
     if len(windows) < least:
-        return f"the mouth is in view for {counted(len(windows), 'window')} of speech, {least} are needed"
+        return f"the mouth is in view in {counted(len(windows), 'window')} of speech, {least} are needed"
     if len(strong) < least:
         return f"mouth and voice match too weakly, at best {best_match(windows):.2f}"
     if len(clear) < least:
@@ -122,22 +141,28 @@ def reason_not_to_move(windows, frame_seconds):
     return ""
 
 
-def describe_lateness(seconds):
-    return f"{abs(seconds) * 1000:.0f} ms {'late' if seconds > 0 else 'early'}"
+def shift_to_mouth(measured, windows, frame_seconds):
+    used = agreeing(clear_windows(windows), frame_seconds)
+    late = round(float(np.median([window.late_seconds for window in used])), 4)
+    match = whole_line_match(measured, late)
+    alignment = MouthAlignment(windows, len(used), late, -late, match)
+    if match is None or match < LIPS["least_match"]:
+        alignment.keep_in_place(f"over the whole line mouth and voice match only {match or 0:.2f} at that shift")
+    elif abs(late) > LIPS["largest_shift_s"]:
+        largest = LIPS["largest_shift_s"]
+        alignment.keep_in_place(f"the voice is {late_or_early(late)}, more than {largest:.2f} s")
+    return alignment
 
 
 def align_to_mouth(measured, frame_seconds):
-    windows = measure_windows(measured)
+    length = window_length(measured)
+    if len(window_starts(measured, length)) < LIPS["least_windows"]:
+        return MouthAlignment(reason=f"the line is shorter than {shortest_line_seconds():.0f} s of speech")
+    windows = measure_windows(measured, length)
     reason = reason_not_to_move(windows, frame_seconds)
     if reason:
         return MouthAlignment(windows, reason=reason)
-    used = agreeing(clear_windows(windows), frame_seconds)
-    late = round(float(np.median([window.late_seconds for window in used])), 4)
-    alignment = MouthAlignment(windows, len(used), late, -late)
-    if abs(late) > LIPS["largest_shift_s"]:
-        largest = LIPS["largest_shift_s"] * 1000
-        alignment.keep_in_place(f"the voice is {describe_lateness(late)}, more than {largest:.0f} ms")
-    return alignment
+    return shift_to_mouth(measured, windows, frame_seconds)
 
 
 def padded_speech_frames(film, line):
@@ -158,6 +183,8 @@ def measure_mouth_and_voice(film, line):
 def align_line_to_mouth(film, line):
     if not line.audible_seconds:
         return MouthAlignment(reason="the line is silent")
+    if not vision_is_available():
+        return MouthAlignment(reason="the mouth is found with Apple Vision, which needs macOS and the Xcode tools")
     frame_seconds = 1 / part_with_line(film, line).frame_rate
     return align_to_mouth(measure_mouth_and_voice(film, line), frame_seconds)
 

@@ -4,12 +4,14 @@ import numpy as np
 
 FEWEST_PAIRS = 8
 FLAT = 1e-9
+SAME_PEAK_STEPS = 2
 
 
 class Peak(NamedTuple):
     shift: float
     height: float
     second_height: float
+    at_search_limit: bool = False
 
 
 def correlation(first, second):
@@ -51,12 +53,17 @@ def offset_between_neighbors(values, index):
     return float(np.clip(0.5 * (before - after) / bend, -0.5, 0.5))
 
 
+def second_peak_height(correlations, peaks, best):
+    others = [peak for peak in peaks if abs(peak - best) > SAME_PEAK_STEPS]
+    return float(max(correlations[others])) if others else np.nan
+
+
 def find_peak(correlations):
     peaks = peak_positions(correlations)
     if not len(peaks):
         return Peak(np.nan, np.nan, np.nan)
-    ordered = peaks[np.argsort(correlations[peaks])[::-1]]
-    best = int(ordered[0])
-    second = float(correlations[ordered[1]]) if len(ordered) > 1 else np.nan
-    shift = best - len(correlations) // 2 + offset_between_neighbors(correlations, best)
-    return Peak(shift, float(correlations[best]), second)
+    best = int(peaks[np.argmax(correlations[peaks])])
+    largest_shift = len(correlations) // 2
+    shift = best - largest_shift + offset_between_neighbors(correlations, best)
+    at_limit = best in (0, len(correlations) - 1)
+    return Peak(shift, float(correlations[best]), second_peak_height(correlations, peaks, best), at_limit)

@@ -82,11 +82,11 @@ def find_warnings(film, dialogue):
     return warnings
 
 
-def load_job(file):
+def load_job(file, follow_mouths=True):
     film = Film.from_file(file)
     check_names(film.config)
     apply_color_file(film)
-    dialogue = prepare_dialogue(film)
+    dialogue = prepare_dialogue(film, follow_mouths)
     return JoinJob(file, film, dialogue, find_warnings(film, dialogue))
 
 
@@ -166,7 +166,7 @@ def run():
         print(EXAMPLE)
         return
     require_project()
-    job = load_job(Path(options.film).resolve())
+    job = load_job(Path(options.film).resolve(), follow_mouths=not options.seams)
     if options.seams:
         print("\n".join(find_cut_points(job.film)))
         return

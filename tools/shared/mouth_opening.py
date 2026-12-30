@@ -3,7 +3,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 from shared.missing_values import missing_values_allowed
 
-SMALLEST_EYE_DISTANCE = 12
+SMALLEST_EYE_SHARE = 1 / 60
 MEDIAN_FRAMES = 3
 AVERAGE_FRAMES = 3
 LONGEST_FILLED_GAP = 3
@@ -17,16 +17,33 @@ def has_eyes_and_mouth(face):
     return all(face.get(name) for name in ("le", "re", "mouth"))
 
 
-def mouth_opening(face):
+def lip_chains(points):
+    first, last = sorted((int(points[:, 0].argmin()), int(points[:, 0].argmax())))
+    return points[first : last + 1], np.concatenate([points[last:], points[: first + 1]])
+
+
+def height_at(chain, across):
+    order = np.argsort(chain[:, 0])
+    return float(np.interp(across, chain[order, 0], chain[order, 1]))
+
+
+def gap_between_lips(points):
+    if len(points) < 3 or np.ptp(points[:, 0]) == 0:
+        return np.nan
+    middle = points[:, 0].min() + np.ptp(points[:, 0]) / 2
+    one_lip, other_lip = lip_chains(points)
+    return abs(height_at(one_lip, middle) - height_at(other_lip, middle))
+
+
+def mouth_opening(face, picture_width):
     if not has_eyes_and_mouth(face):
         return np.nan
     across = center_of(face["re"]) - center_of(face["le"])
     eye_distance = float(np.hypot(*across))
-    if eye_distance < SMALLEST_EYE_DISTANCE:
+    if eye_distance < SMALLEST_EYE_SHARE * picture_width:
         return np.nan
-    upright = np.array([-across[1], across[0]]) / eye_distance
-    heights = np.array(face["mouth"], float)[:, :2] @ upright
-    return float(np.ptp(heights) / eye_distance)
+    axes = np.array([across, [-across[1], across[0]]]) / eye_distance
+    return gap_between_lips(np.array(face["mouth"], float)[:, :2] @ axes.T) / eye_distance
 
 
 def largest_face(people):
@@ -34,8 +51,8 @@ def largest_face(people):
     return max(faces, key=lambda face: face["box"][2]) if faces else {}
 
 
-def mouth_opening_per_frame(people_per_frame):
-    return np.array([mouth_opening(largest_face(people)) for people in people_per_frame], float)
+def mouth_opening_per_frame(people_per_frame, picture_width):
+    return np.array([mouth_opening(largest_face(people), picture_width) for people in people_per_frame], float)
 
 
 def rolling(values, size, combine):
@@ -65,5 +82,5 @@ def smooth_mouth_opening(values):
     return fill_short_gaps(smoothed, LONGEST_FILLED_GAP)
 
 
-def mouth_opening_curve(people_per_frame):
-    return smooth_mouth_opening(mouth_opening_per_frame(people_per_frame))
+def mouth_opening_curve(people_per_frame, picture_width):
+    return smooth_mouth_opening(mouth_opening_per_frame(people_per_frame, picture_width))

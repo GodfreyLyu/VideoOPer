@@ -109,12 +109,18 @@ def place_line(settings, film_samples, shift_seconds=0):
     return Line(settings["name"], settings["text"], settings["file"], lips, track, follows_mouth)
 
 
+def place_line_unmoved(settings, film_samples, alignment, reason):
+    alignment.keep_in_place(reason)
+    line = place_line(settings, film_samples)
+    line.mouth = alignment
+    return line
+
+
 def place_moved_line(settings, film_samples, alignment):
     try:
         return place_line(settings, film_samples, alignment.moved_seconds)
     except Stop:
-        alignment.keep_in_place("moving it would run past the film")
-        return place_line(settings, film_samples)
+        return place_line_unmoved(settings, film_samples, alignment, "moving it would run past the film")
 
 
 def place_line_by_mouth(film, settings, film_samples):
@@ -128,11 +134,47 @@ def place_line_by_mouth(film, settings, film_samples):
     return line
 
 
+def first_and_last_sound(line):
+    audible = np.where(abs(line.samples) > CLEARLY_AUDIBLE)[0]
+    return audible[0], audible[-1]
+
+
+def overlap(line, following):
+    return first_and_last_sound(line)[1] > first_and_last_sound(following)[0]
+
+
+def overlapping_neighbour(lines, index):
+    before = lines[index - 1] if index > 0 else None
+    after = lines[index + 1] if index + 1 < len(lines) else None
+    if before and overlap(before, lines[index]):
+        return before
+    return after if after and overlap(lines[index], after) else None
+
+
+def is_moved(line):
+    return line.mouth is not None and line.mouth.moved_seconds is not None
+
+
+def keep_overlapping_moves_in_place(lines, voice, film_samples):
+    for index, line in enumerate(lines):
+        neighbour = overlapping_neighbour(lines, index) if is_moved(line) else None
+        if neighbour:
+            reason = f"moving it would overlap {neighbour.name}"
+            lines[index] = place_line_unmoved(voice[index], film_samples, line.mouth, reason)
+    return lines
+
+
+def place_lines(film, film_samples, follow_mouths):
+    voice = film.config.get("voice") or []
+    if not follow_mouths:
+        return [place_line(settings, film_samples) for settings in voice]
+    lines = [place_line_by_mouth(film, settings, film_samples) for settings in voice]
+    return keep_overlapping_moves_in_place(lines, voice, film_samples)
+
+
 def check_lines_follow_each_other(lines):
     for line, following in pairwise(lines):
-        last_sound = np.where(abs(line.samples) > CLEARLY_AUDIBLE)[0][-1]
-        next_sound = np.where(abs(following.samples) > CLEARLY_AUDIBLE)[0][0]
-        if last_sound > next_sound:
+        if overlap(line, following):
             raise Stop(f"{line.name} and {following.name} overlap or are not in time order")
 
 
@@ -162,9 +204,9 @@ def choose_volume(loudness, wanted):
     return min(to_wanted_loudness, to_highest_peak)
 
 
-def prepare_dialogue(film):
+def prepare_dialogue(film, follow_mouths=True):
     film_samples = round(film.seconds * SAMPLE_RATE)
-    lines = [place_line_by_mouth(film, settings, film_samples) for settings in film.config.get("voice") or []]
+    lines = place_lines(film, film_samples, follow_mouths)
     if not lines:
         return Dialogue([])
     check_lines_follow_each_other(lines)

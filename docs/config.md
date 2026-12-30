@@ -61,17 +61,17 @@ If the camera or the set changes, write other values under `color_match` in the 
 | `scale` | `0.20` | Difference in size at which the person counts as different |
 | `flash` | `1.2` | Jump in background brightness, in levels, that counts as a flash |
 | `jump`, `pop` | `2.6`, `2.8` | How many times the usual change between two frames, or in one small cell, is suspect. Lower is more sensitive |
-| `lips_seen` | `0.5` | Share of the time in which a mouth must be found in both the source and the clip before the opening and closing of the mouth are compared |
+| `lips_seen` | `0.5` | Share of the time in which a mouth must be found in the source and the clip at the same moments before the opening and closing of the mouth are compared |
 | `lips_match` | `0.5` | Below this correlation the mouth moves differently from the source |
 | `lips_lag_s` | `0.10` | A mouth that opens and closes earlier or later than in the source by more seconds than this is suspect |
 
 ## Moving a line to the mouth: `lips`
 
-Used by `join_film.py` for lines with `follow_mouth`. The opening of the mouth is compared with the loudness of the voice between 0.8 and 3.5 kHz in windows of 3 to 8 seconds. The line is only moved when all of these hold, otherwise it stays in place and the report asks you to watch it.
+Used by `join_film.py` for lines with `follow_mouth`. The opening of the mouth is compared with the loudness of the voice between 0.8 and 3.5 kHz in windows of 3 to 8 seconds that overlap by half, and over the whole line. The line is only moved when all of these hold, otherwise it stays in place and the report asks you to watch it.
 
 | Item | Default | Meaning |
 | --- | --- | --- |
-| `least_match` | `0.3` | Correlation a window needs at its best shift |
+| `least_match` | `0.3` | Correlation a window needs at its best shift, and the whole line at the chosen shift |
 | `second_peak_ratio` | `1.5` | How many times higher the best shift must match than the next best one, so that the shift is not a guess |
 | `least_windows` | `3` | How many windows must pass and agree |
 | `agree_frames` | `2` | How far apart, in frames of the clip, the shifts of agreeing windows may be |

@@ -24,6 +24,7 @@ FRAME_RATE = 24
 SECONDS = 4
 WHOLE_PICTURE = (0, 0, 720, 1280)
 TIMES = np.arange(0.05, SECONDS, 0.1)
+TIMES_OF_FRAMES = (np.arange(SECONDS * FRAME_RATE) + 0.5) / FRAME_RATE
 
 
 def make_clip(gray, half_size=None, people=None):
@@ -122,22 +123,23 @@ class HandTimingTest(support.unittest.TestCase):
                 self.assertIn("later", suspects.moments[0]["text"])
 
 
-def speaking_face(delay=0.0, seed=3, seconds=SECONDS):
-    volumes = np.random.default_rng(seed).random(seconds * 5 + 2)
-    people = []
-    for frame in range(seconds * FRAME_RATE):
-        opening = 20 * np.interp((frame / FRAME_RATE - delay) * 5, np.arange(len(volumes)), volumes)
-        mouth = [[350, 900], [370, 900 + opening], [350, 900 + opening]]
-        people.append(
-            {"faces": [{"box": [300, 700, 150, 150], "le": [[320, 800]], "re": [[400, 800]], "mouth": mouth}]}
-        )
-    return people
+def face_with_mouth(opening):
+    if np.isnan(opening):
+        return {}
+    mouth = [[340, 900], [360, 900 - opening / 2], [380, 900], [360, 900 + opening / 2]]
+    return {"faces": [{"box": [300, 700, 150, 150], "le": [[320, 800]], "re": [[400, 800]], "mouth": mouth}]}
+
+
+def speaking_face(delay=0.0, seed=3, times=TIMES_OF_FRAMES):
+    volumes = np.random.default_rng(seed).random(SECONDS * 5 + 2)
+    return [face_with_mouth(20 * np.interp((time - delay) * 5, np.arange(len(volumes)), volumes)) for time in times]
 
 
 class MouthMovementTest(support.unittest.TestCase):
-    def compare(self, source_people, clip_people):
+    def compare(self, source_people, clip_people, clip_duration=None):
         source = make_clip(np.zeros((len(source_people), 4, 4)), people=source_people)
         clip = make_clip(np.zeros((len(clip_people), 4, 4)), people=clip_people)
+        clip.duration = clip_duration or clip.duration
         suspects = Suspects()
         return compare_mouth_movement(source, clip, suspects), suspects
 
@@ -148,21 +150,54 @@ class MouthMovementTest(support.unittest.TestCase):
         self.assertEqual(suspects.moments, [])
         self.assertIn("match the source by", describe_lips(result))
 
+    def test_compares_a_stretched_clip_at_the_same_moments(self):
+        fewer_frames = (np.arange(90) + 0.5) * SECONDS / 90
+        result, suspects = self.compare(speaking_face(), speaking_face(times=fewer_frames), clip_duration=SECONDS)
+        self.assertGreater(result["match"], 0.95)
+        self.assertAlmostEqual(result["lag_s"], 0, delta=0.02)
+        self.assertEqual(suspects.moments, [])
+
     def test_finds_a_late_mouth(self):
         result, suspects = self.compare(speaking_face(), speaking_face(delay=0.2))
         self.assertAlmostEqual(result["lag_s"], 0.2, delta=0.03)
         self.assertEqual(kinds(suspects), ["lips"])
-        self.assertIn("later than in the source", suspects.moments[0]["text"])
+        self.assertIn("0.20 s late against the source", suspects.moments[0]["text"])
+
+    def test_says_when_the_lag_reaches_the_end_of_the_search(self):
+        def slowly_speaking(delay):
+            return [face_with_mouth(10 + 8 * np.sin(2 * np.pi * 0.3 * (time - delay))) for time in TIMES_OF_FRAMES]
+
+        result, suspects = self.compare(slowly_speaking(0), slowly_speaking(0.7))
+        self.assertTrue(result["lag_at_search_limit"])
+        self.assertIn("0.50 s or more late", suspects.moments[0]["text"])
+        self.assertIn("0.50 s or more late", describe_lips(result))
 
     def test_finds_a_mouth_that_moves_differently(self):
         result, suspects = self.compare(speaking_face(), speaking_face(seed=8))
         self.assertLess(result["match"], 0.5)
         self.assertIn("differently", suspects.moments[0]["text"])
 
+    def test_finds_a_mouth_that_does_not_move(self):
+        still = [face_with_mouth(4) for _ in TIMES_OF_FRAMES]
+        result, suspects = self.compare(speaking_face(), still)
+        self.assertEqual(kinds(suspects), ["lips"])
+        self.assertIn("hardly moves in the clip", describe_lips(result))
+
     def test_does_not_compare_without_a_face(self):
-        result, suspects = self.compare(speaking_face(), [{} for _ in range(SECONDS * FRAME_RATE)])
-        self.assertEqual(result["seen_share"], [1.0, 0.0])
-        self.assertIn("not compared, a mouth is seen in 100% of the source and 0% of the clip", describe_lips(result))
+        result, suspects = self.compare(speaking_face(), [{} for _ in TIMES_OF_FRAMES])
+        self.assertEqual(result["seen_share"], {"source": 1.0, "clip": 0.0, "both": 0.0})
+        self.assertIn("not compared, a mouth is seen at the same moments in 0% of the time", describe_lips(result))
+        self.assertEqual(suspects.moments, [])
+
+    def test_needs_the_mouth_in_both_at_the_same_moments(self):
+        source = [people if time < 2.7 else {} for time, people in zip(TIMES_OF_FRAMES, speaking_face(), strict=True)]
+        clip = [
+            people if time > 1.3 else {} for time, people in zip(TIMES_OF_FRAMES, speaking_face(seed=8), strict=True)
+        ]
+        result, suspects = self.compare(source, clip)
+        self.assertGreater(min(result["seen_share"]["source"], result["seen_share"]["clip"]), 0.6)
+        self.assertLess(result["seen_share"]["both"], 0.5)
+        self.assertIn("not_compared", result)
         self.assertEqual(suspects.moments, [])
 
 

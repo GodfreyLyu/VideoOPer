@@ -11,12 +11,14 @@ import numpy as np
 import support
 
 from film_join.command_line import join, load_job, needs_sound_comparison
-from film_join.dialogue import place_moved_line
+from film_join import mouth_on_screen
+from film_join.dialogue import place_line, place_moved_line, prepare_dialogue
 from film_join.mouth_alignment import (
     MouthAlignment,
     MouthAndVoice,
     WindowShift,
     align_to_mouth,
+    window_length,
     describe_mouth_alignment,
     reason_not_to_move,
 )
@@ -28,6 +30,8 @@ from shared.sound import SAMPLE_RATE, write_stereo_wav
 FRAME_RATE = 30
 CLIP_RATE = 24
 LINE_STARTS_IN_CLIP = 1.0
+LINE_SECONDS = 5.5
+FILM_SECONDS = 8
 
 
 def syllable_volume(seconds, seed=4):
@@ -48,6 +52,16 @@ def mouth_and_voice(late_frames, seconds=8):
     frames = np.arange(seconds * FRAME_RATE)
     mouth = 0.4 * VOLUME(frames / FRAME_RATE)
     voice = speech_envelope(noisy_voice(seconds, late_frames / FRAME_RATE), FRAME_RATE, 0, len(frames))
+    return MouthAndVoice(mouth, voice, 0, FRAME_RATE, (15, len(frames) - 15))
+
+
+def unrelated_mouth_and_voice(seed, seconds=10):
+    random = np.random.default_rng(seed)
+    frames = np.arange(seconds * FRAME_RATE)
+    mouth = 0.4 * syllable_volume(seconds, seed)(frames / FRAME_RATE)
+    times = np.arange(seconds * SAMPLE_RATE) / SAMPLE_RATE
+    sound = 8000 * random.normal(0, 1, len(times)) * syllable_volume(seconds, seed + 100)(times)
+    voice = speech_envelope(sound, FRAME_RATE, 0, len(frames))
     return MouthAndVoice(mouth, voice, 0, FRAME_RATE, (15, len(frames) - 15))
 
 
@@ -87,7 +101,27 @@ class AlignmentTest(support.unittest.TestCase):
         alignment = align_to_mouth(mouth_and_voice(9), 1 / FRAME_RATE)
         self.assertIsNone(alignment.moved_seconds)
         self.assertAlmostEqual(alignment.late_seconds, 0.3, delta=0.01)
-        self.assertRegex(alignment.reason, r"the voice is 30\d ms late, more than 250 ms")
+        self.assertRegex(alignment.reason, r"the voice is 0\.30 s late, more than 0\.25 s")
+
+    def test_never_moves_a_line_whose_voice_belongs_to_another_mouth(self):
+        for seed in range(12):
+            with self.subTest(seed=seed):
+                self.assertIsNone(align_to_mouth(unrelated_mouth_and_voice(seed), 1 / FRAME_RATE).moved_seconds)
+
+    def test_uses_windows_that_overlap_by_half_at_most(self):
+        starts = [window.start_seconds for window in align_to_mouth(mouth_and_voice(4.4), 1 / FRAME_RATE).windows]
+        self.assertGreaterEqual(min(np.diff(starts)), window_length(mouth_and_voice(0)) / FRAME_RATE / 2 - 0.05)
+
+    def test_refuses_a_shift_that_fits_the_windows_but_not_the_whole_line(self):
+        measured = mouth_and_voice(4.4)
+        with mock.patch("film_join.mouth_alignment.whole_line_match", return_value=0.1):
+            alignment = align_to_mouth(measured, 1 / FRAME_RATE)
+        self.assertIsNone(alignment.moved_seconds)
+        self.assertIn("over the whole line mouth and voice match only 0.10", alignment.reason)
+
+    def test_says_when_a_line_is_too_short(self):
+        measured = mouth_and_voice(2, seconds=5)
+        self.assertEqual(align_to_mouth(measured, 1 / FRAME_RATE).reason, "the line is shorter than 5 s of speech")
 
     def test_needs_the_mouth_in_view(self):
         measured = mouth_and_voice(2)
@@ -95,7 +129,7 @@ class AlignmentTest(support.unittest.TestCase):
         measured.mouth[160:170] = np.nan
         alignment = align_to_mouth(measured, 1 / FRAME_RATE)
         self.assertIsNone(alignment.moved_seconds)
-        self.assertIn("in view for", alignment.reason)
+        self.assertIn("in view in", alignment.reason)
 
 
 class AcceptanceRuleTest(support.unittest.TestCase):
@@ -106,7 +140,7 @@ class AcceptanceRuleTest(support.unittest.TestCase):
         self.assertEqual(self.reason(windows(0.1, 0.11, 0.09)), "")
 
     def test_needs_three_windows(self):
-        self.assertIn("2 windows of speech, 3 are needed", self.reason(windows(0.1, 0.1)))
+        self.assertIn("in view in 2 windows of speech, 3 are needed", self.reason(windows(0.1, 0.1)))
 
     def test_refuses_a_weak_peak(self):
         self.assertIn("match too weakly, at best 0.25", self.reason(windows(0.1, 0.1, 0.1, match=0.25)))
@@ -150,19 +184,19 @@ def write_brightness_clip(name, seconds):
 
 def write_voice(name, late_seconds):
     path = support.PROJECT_FOLDER / name
-    samples = np.round(noisy_voice(4, start=LINE_STARTS_IN_CLIP)).astype("<i2")
+    samples = np.round(noisy_voice(LINE_SECONDS, start=LINE_STARTS_IN_CLIP)).astype("<i2")
     if not path.exists():
         write_stereo_wav(path, np.repeat(samples[:, None], 2, 1))
     return name, LINE_STARTS_IN_CLIP + late_seconds
 
 
+def lips_opened_by(opening):
+    return [[40, 80], [50, 80 - opening / 2], [60, 80], [50, 80 + opening / 2]]
+
+
 def face_from_brightness(frame):
     opening = float(frame.mean()) / 255 * 20
-    return {
-        "faces": [
-            {"box": [0, 0, 100, 100], "le": [[40, 50]], "re": [[60, 50]], "mouth": [[50, 80], [50, 80 + opening]]}
-        ]
-    }
+    return {"faces": [{"box": [0, 0, 100, 100], "le": [[40, 50]], "re": [[60, 50]], "mouth": lips_opened_by(opening)}]}
 
 
 def fake_vision():
@@ -175,12 +209,12 @@ class FollowMouthTest(support.TemporaryFolderTest):
     def write_film(self, late_seconds, follow_mouth=True):
         file, at = write_voice("voice_for_mouth.wav", late_seconds)
         line = {"name": "Line1", "text": "text", "file": file, "at": at, "follow_mouth": follow_mouth}
-        clip = write_brightness_clip("mouth.mp4", 6)
+        clip = write_brightness_clip("mouth.mp4", FILM_SECONDS)
         film = {
             "episode": "EP01",
             "phase": "Phase5",
             "fps": FRAME_RATE,
-            "parts": [{"name": "A", "file": clip, "to": 6}],
+            "parts": [{"name": "A", "file": clip, "to": FILM_SECONDS}],
             "voice": [line],
         }
         path = self.folder / "film.json"
@@ -222,7 +256,74 @@ class FollowMouthTest(support.TemporaryFolderTest):
     def test_keeps_a_line_that_would_run_past_the_film(self):
         file, _ = write_voice("voice_for_mouth.wav", 0)
         alignment = MouthAlignment(moved_seconds=-0.1)
-        line = place_moved_line({"name": "Line1", "text": "text", "file": file, "at": 0}, 6 * SAMPLE_RATE, alignment)
+        line = place_moved_line(
+            {"name": "Line1", "text": "text", "file": file, "at": 0}, FILM_SECONDS * SAMPLE_RATE, alignment
+        )
         self.assertIsNone(alignment.moved_seconds)
         self.assertIn("run past the film", alignment.reason)
         self.assertLess(line.audible_seconds[0], 0.05)
+
+
+class LineOverlapTest(support.TemporaryFolderTest):
+    def prepare(self, moved_seconds):
+        file, _ = write_voice("voice_for_mouth.wav", 0)
+        first = {"name": "A", "text": "text", "file": file, "at": 0.5, "follow_mouth": True}
+        last_sound = place_line(first, 20 * SAMPLE_RATE).audible_seconds[1]
+        voice = [first, {"name": "B", "text": "text", "file": file, "at": last_sound + 0.1}]
+        film = SimpleNamespace(seconds=20, config={"voice": voice})
+        moved = MouthAlignment(agreeing_windows=3, late_seconds=-moved_seconds, moved_seconds=moved_seconds)
+        with mock.patch("film_join.dialogue.align_line_to_mouth", return_value=moved):
+            return prepare_dialogue(film).lines[0]
+
+    def test_keeps_a_line_in_place_when_moving_it_would_overlap_the_next(self):
+        line = self.prepare(0.2)
+        self.assertIsNone(line.mouth.moved_seconds)
+        self.assertEqual(line.mouth.reason, "moving it would overlap B")
+        self.assertAlmostEqual(line.audible_seconds[0], 0.5, delta=0.01)
+
+    def test_moves_a_line_when_there_is_room(self):
+        line = self.prepare(-0.2)
+        self.assertEqual(line.mouth.moved_seconds, -0.2)
+        self.assertAlmostEqual(line.audible_seconds[0], 0.3, delta=0.01)
+
+
+class MovedPiecesTest(support.TemporaryFolderTest):
+    def test_moves_every_piece_of_a_line(self):
+        file, _ = write_voice("voice_for_mouth.wav", 0)
+        settings = {"name": "A", "text": "text", "file": file, "pieces": [[0, 1, 2], [2, 3, 5]]}
+        placed, moved = place_line(settings, 10 * SAMPLE_RATE), place_line(settings, 10 * SAMPLE_RATE, -0.25)
+        shift = round(0.25 * SAMPLE_RATE)
+        np.testing.assert_array_equal(moved.samples[:-shift], placed.samples[shift:])
+
+
+class MouthModesTest(support.TemporaryFolderTest):
+    def write_film(self):
+        return FollowMouthTest.write_film(self, 0.1)
+
+    def test_looking_for_cut_points_does_not_look_at_the_mouth(self):
+        with mock.patch("film_join.mouth_on_screen.locate_people_in_frames") as vision:
+            job = load_job(self.write_film(), follow_mouths=False)
+        vision.assert_not_called()
+        self.assertIsNone(job.dialogue.lines[0].mouth)
+
+    def test_keeps_the_line_in_place_without_apple_vision(self):
+        with mock.patch("film_join.mouth_alignment.vision_is_available", return_value=False):
+            line = load_job(self.write_film()).dialogue.lines[0]
+        self.assertIn("needs macOS", line.mouth.reason)
+        self.assertAlmostEqual(line.audible_seconds[0], LINE_STARTS_IN_CLIP + 0.1, delta=0.02)
+
+    def test_sends_the_frames_to_apple_vision_in_batches(self):
+        batches = []
+
+        def locate(frames):
+            batches.append(len(frames))
+            return [face_from_brightness(frame) for frame in frames]
+
+        with (
+            mock.patch.object(mouth_on_screen, "FRAMES_PER_BATCH", 40),
+            mock.patch("film_join.mouth_on_screen.locate_people_in_frames", locate),
+        ):
+            line = load_job(self.write_film()).dialogue.lines[0]
+        self.assertGreater(len(batches), 2)
+        self.assertLessEqual(max(batches), 40)
+        self.assertAlmostEqual(line.mouth.moved_seconds, -0.1, delta=0.02)
