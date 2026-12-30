@@ -17,11 +17,11 @@ class IdentityDrift:
     decline: float | None
 
     @property
-    def lowest(self):
-        return float(smooth(self.to_start).min())
+    def lowest_similarity_to_start(self):
+        return float(median_over_window(self.to_start).min())
 
 
-def smooth(values):
+def median_over_window(values):
     half = WINDOW // 2
     return np.array([np.median(values[max(0, i - half) : i + half + 1]) for i in range(len(values))])
 

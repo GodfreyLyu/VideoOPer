@@ -72,7 +72,7 @@ def drift_rows(drift):
     if drift is None:
         return []
     return [
-        f"| Identity over time, SFace | lowest {drift.lowest:.2f} against the start, {describe_changes(drift)} "
+        f"| Identity over time, SFace | lowest {drift.lowest_similarity_to_start:.2f} against the start, {describe_changes(drift)} "
         f"| A drop of {DROP} within a few frames, or a decline of {DECLINE} over the clip, means the face drifts. "
         "Each angle is compared with how that angle first looks |"
     ]
@@ -83,7 +83,7 @@ def skin_rows(skin):
         return []
     areas = ", ".join(
         f"{area} {number_or_none(summary.combined, 2)} ({counted(summary.frames, 'frame')})"
-        for area, summary in skin.by_area.items()
+        for area, summary in skin.ratios_by_area.items()
     )
     left_out = (
         f", {counted(skin.uneven_pairs, 'frame')} left out for a different face size" if skin.uneven_pairs else ""

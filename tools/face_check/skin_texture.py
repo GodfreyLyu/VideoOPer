@@ -97,7 +97,7 @@ class SkinCheck:
     uneven_pairs: int = 0
 
     @property
-    def by_area(self):
+    def ratios_by_area(self):
         return {area: summarize_ratios([ratios[area] for *_, ratios in self.comparisons]) for area in SKIN_AREAS}
 
 

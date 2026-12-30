@@ -148,7 +148,7 @@ def judge_skin_area(area, count, ratio):
 def judge_skin(skin):
     if skin is None:
         return []
-    by_area = skin.by_area.items()
+    by_area = skin.ratios_by_area.items()
     return [note for area, summary in by_area for note in judge_skin_area(area, summary.frames, summary.combined)]
 
 

@@ -24,7 +24,7 @@ def correlation(first, second):
     return float(np.corrcoef(first, second)[0, 1])
 
 
-def overlapping(first, second, shift):
+def overlapping_parts(first, second, shift):
     if shift >= 0:
         length = min(len(first), len(second) - shift)
         return first[:length], second[shift : shift + length]
@@ -34,7 +34,7 @@ def overlapping(first, second, shift):
 
 def correlation_by_shift(first, second, largest_shift):
     shifts = range(-largest_shift, largest_shift + 1)
-    return np.array([correlation(*overlapping(first, second, shift)) for shift in shifts])
+    return np.array([correlation(*overlapping_parts(first, second, shift)) for shift in shifts])
 
 
 def peak_positions(values):

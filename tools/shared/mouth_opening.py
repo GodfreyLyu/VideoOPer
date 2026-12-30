@@ -55,7 +55,7 @@ def mouth_opening_per_frame(people_per_frame, picture_width):
     return np.array([mouth_opening(largest_face(people), picture_width) for people in people_per_frame], float)
 
 
-def rolling(values, size, combine):
+def combine_over_window(values, size, combine):
     windows = sliding_window_view(np.pad(values, size // 2, mode="edge"), size)
     with missing_values_allowed():
         combined = combine(windows, axis=1)
@@ -78,7 +78,9 @@ def fill_short_gaps(values, longest_gap):
 
 
 def smooth_mouth_opening(values):
-    smoothed = rolling(rolling(np.asarray(values, float), MEDIAN_FRAMES, np.nanmedian), AVERAGE_FRAMES, np.nanmean)
+    smoothed = combine_over_window(
+        combine_over_window(np.asarray(values, float), MEDIAN_FRAMES, np.nanmedian), AVERAGE_FRAMES, np.nanmean
+    )
     return fill_short_gaps(smoothed, LONGEST_FILLED_GAP)
 
 

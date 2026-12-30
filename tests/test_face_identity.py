@@ -259,7 +259,7 @@ class IdentityDriftTest(support.unittest.TestCase):
         angles[20] = angle_for_similarity(0.2)
         drift = self.drift(angles)
         self.assertEqual(drift.drops, [])
-        self.assertAlmostEqual(drift.lowest, 1.0)
+        self.assertAlmostEqual(drift.lowest_similarity_to_start, 1.0)
         self.assertAlmostEqual(np.nanmin(drift.to_previous), 0.2, 5)
 
     def test_draws_curves_but_does_not_judge_few_frames(self):

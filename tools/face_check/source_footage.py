@@ -17,7 +17,7 @@ class SourceFootage:
     interval: tuple
     clip_duration: float
 
-    def time_for(self, clip_seconds):
+    def source_seconds_at(self, clip_seconds):
         start, end = self.interval
         return start + clip_seconds * (end - start) / self.clip_duration
 
@@ -48,7 +48,7 @@ def spread_out(faces, count):
 
 
 def extract_source_frames(source, clip_interval, folder):
-    start, end = map(source.time_for, clip_interval)
+    start, end = map(source.source_seconds_at, clip_interval)
     files, times, _ = extract_frames(source.path, Path(folder) / "source", start, end)
     if not files:
         raise Stop(f"no frames could be read from the source between {start:.2f} and {end:.2f} s")
@@ -58,7 +58,7 @@ def extract_source_frames(source, clip_interval, folder):
 def pair_with_source_faces(faces, source, clip_interval, folder):
     files, times = extract_source_frames(source, clip_interval, folder)
     chosen = spread_out(faces, MOST_SKIN_FRAMES)
-    nearest = [int(np.abs(times - source.time_for(face.seconds)).argmin()) for face in chosen]
+    nearest = [int(np.abs(times - source.source_seconds_at(face.seconds)).argmin()) for face in chosen]
     numbers = sorted(set(nearest))
     found = {face.path: face for face in find_faces([files[i] for i in numbers], times[numbers])}
     return [(face, found[files[i]]) for face, i in zip(chosen, nearest, strict=True) if files[i] in found]

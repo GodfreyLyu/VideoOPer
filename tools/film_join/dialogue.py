@@ -139,16 +139,16 @@ def first_and_last_sound(line):
     return audible[0], audible[-1]
 
 
-def overlap(line, following):
+def lines_overlap(line, following):
     return first_and_last_sound(line)[1] > first_and_last_sound(following)[0]
 
 
 def overlapping_neighbour(lines, index):
     before = lines[index - 1] if index > 0 else None
     after = lines[index + 1] if index + 1 < len(lines) else None
-    if before and overlap(before, lines[index]):
+    if before and lines_overlap(before, lines[index]):
         return before
-    return after if after and overlap(lines[index], after) else None
+    return after if after and lines_overlap(lines[index], after) else None
 
 
 def is_moved(line):
@@ -181,7 +181,7 @@ def place_lines(film, film_samples, follow_mouths):
 
 def check_lines_follow_each_other(lines):
     for line, following in pairwise(lines):
-        if overlap(line, following):
+        if lines_overlap(line, following):
             raise Stop(f"{line.name} and {following.name} overlap or are not in time order")
 
 

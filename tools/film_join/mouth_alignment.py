@@ -34,7 +34,7 @@ class WindowShift:
     second_match: float
 
     @property
-    def is_clear(self):
+    def has_clear_peak(self):
         return not self.second_match > self.match / LIPS["second_peak_ratio"]
 
     def as_json(self):
@@ -109,7 +109,7 @@ def whole_line_match(measured, late_seconds):
     return round(match, 3) if np.isfinite(match) else None
 
 
-def agreeing(windows, frame_seconds):
+def windows_near_median(windows, frame_seconds):
     middle = np.median([window.late_seconds for window in windows])
     tolerance = LIPS["agree_frames"] * frame_seconds + 1e-9
     return [window for window in windows if abs(window.late_seconds - middle) <= tolerance]
@@ -124,7 +124,7 @@ def strong_windows(windows):
 
 
 def clear_windows(windows):
-    return [window for window in strong_windows(windows) if window.is_clear]
+    return [window for window in strong_windows(windows) if window.has_clear_peak]
 
 
 def reason_not_to_move(windows, frame_seconds):
@@ -136,13 +136,13 @@ def reason_not_to_move(windows, frame_seconds):
         return f"mouth and voice match too weakly, at best {best_match(windows):.2f}"
     if len(clear) < least:
         return "another shift matches almost as well"
-    if len(agreeing(clear, frame_seconds)) < least:
+    if len(windows_near_median(clear, frame_seconds)) < least:
         return "the windows disagree about the shift"
     return ""
 
 
 def shift_to_mouth(measured, windows, frame_seconds):
-    used = agreeing(clear_windows(windows), frame_seconds)
+    used = windows_near_median(clear_windows(windows), frame_seconds)
     late = round(float(np.median([window.late_seconds for window in used])), 4)
     match = whole_line_match(measured, late)
     alignment = MouthAlignment(windows, len(used), late, -late, match)

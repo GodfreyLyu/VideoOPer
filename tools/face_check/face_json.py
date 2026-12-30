@@ -55,7 +55,7 @@ def describe_drift(drift):
         "t": rounded_list(drift.times, 3),
         "to_start": rounded_list(drift.to_start, 3),
         "to_previous": rounded_list(drift.to_previous, 3),
-        "lowest": round(drift.lowest, 3),
+        "lowest": round(drift.lowest_similarity_to_start, 3),
         "drops": [{"t": round(seconds, 2), "size": round(size, 3)} for seconds, size in drift.drops],
         "decline": rounded(drift.decline, 3),
     }
@@ -97,7 +97,7 @@ def describe_skin(skin):
     return {
         "source": path_in_project(skin.source.path),
         "source_interval_s": rounded_list(skin.source.interval, 3),
-        "by_area": {area: describe_area_texture(summary) for area, summary in skin.by_area.items()},
+        "by_area": {area: describe_area_texture(summary) for area, summary in skin.ratios_by_area.items()},
         "left_out_for_face_size": skin.uneven_pairs,
         "per_frame": [describe_skin_comparison(*comparison) for comparison in skin.comparisons],
     }

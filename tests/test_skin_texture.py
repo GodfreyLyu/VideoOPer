@@ -110,8 +110,8 @@ class SkinVerdictTest(support.unittest.TestCase):
 
     def test_summarizes_both_measures(self):
         comparisons = [(None, None, {"cheeks": TextureRatio(1.0, 0.5, 2.0), "forehead": None})] * 3
-        self.assertEqual(SkinCheck(None, comparisons).by_area["cheeks"], (3, 1.0, 0.5, 2.0))
-        self.assertEqual(SkinCheck(None, comparisons).by_area["forehead"], (0, None, None, None))
+        self.assertEqual(SkinCheck(None, comparisons).ratios_by_area["cheeks"], (3, 1.0, 0.5, 2.0))
+        self.assertEqual(SkinCheck(None, comparisons).ratios_by_area["forehead"], (0, None, None, None))
 
     def test_warns_about_waxy_and_wrinkled_skin(self):
         self.assertIn("waxy or plastic", self.judge(0.4, 0.5, 0.45))
@@ -126,9 +126,9 @@ class SkinVerdictTest(support.unittest.TestCase):
 class SourceFootageTest(support.StopTest):
     def test_stretches_the_source_range_over_the_clip(self):
         source = SourceFootage(Path("source.mov"), (10, 14), 5.0)
-        self.assertEqual(source.time_for(0), 10)
-        self.assertEqual(source.time_for(2.5), 12)
-        self.assertEqual(source.time_for(5), 14)
+        self.assertEqual(source.source_seconds_at(0), 10)
+        self.assertEqual(source.source_seconds_at(2.5), 12)
+        self.assertEqual(source.source_seconds_at(5), 14)
 
     def test_chooses_the_source_range(self):
         self.assertEqual(choose_source_interval(37, 44, 60, 6.5), (37, 44))

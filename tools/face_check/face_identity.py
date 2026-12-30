@@ -51,7 +51,7 @@ def reliable_faces(rows):
     return rows[is_sure & is_large]
 
 
-def overlap(row, box):
+def box_overlap_ratio(row, box):
     x, y, width, height = box
     shared_width = min(row[0] + row[2], x + width) - max(row[0], x)
     shared_height = min(row[1] + row[3], y + height) - max(row[1], y)
@@ -61,7 +61,7 @@ def overlap(row, box):
 
 def row_of_the_lead(rows, box):
     reliable = reliable_faces(rows)
-    overlaps = np.array([overlap(row, box) for row in reliable])
+    overlaps = np.array([box_overlap_ratio(row, box) for row in reliable])
     if not len(reliable) or overlaps.max() < LEAST_OVERLAP:
         return None
     return reliable[overlaps.argmax()]
