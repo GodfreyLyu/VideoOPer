@@ -127,7 +127,7 @@ python3 tools/pack_episode.py EP01/Phase5/film_v01/pack.json --check
 python3 tools/pack_episode.py EP01/Phase5/film_v01/pack.json --by NAME
 ```
 
-- **When it stops.** Wrong picture format, dialogue length or subtitles that do not fit, results of the same name, source footage or a comparison in the project zip, or a rebuild that differs. Fix what the message says and do not work around it.
+- **When it stops.** Wrong picture format (it needs 720×1280 H.264 yuv420p with BT.709 colors in limited range, or no color labels), dialogue length or subtitles that do not fit, results of the same name, source footage or a comparison in the project zip, or a rebuild that differs. Fix what the message says and do not work around it.
 - **Shared records.** If `manifest.json` or `Handoff.md` changed in the last 3 minutes, or someone changes them while the tool is writing, it leaves them alone and only keeps the delivered files. Once you know that no other task is writing, add the records with `--register-only`, or use `--force` from the start. Old versions are kept in `archive/`.
 - **Project zip.** List every clip, script and prompt needed to make the picture again in `project_files`. The tool can only prove that the delivered files can be rebuilt from the approved picture, not that the picture itself can be made again. The zip includes `videooper.json` and the tools it needs.
 - To try it out, add `--test empty_folder`. Everything goes there and the real records stay untouched.
@@ -147,7 +147,7 @@ Every script in `tools/` starts the package that does the work:
 | `create_project.py` | none, it is one file | |
 
 - `shared/` holds what several tools need: the default configuration (`project_config.py`), calls to FFmpeg (`ffmpeg.py`), decoding video into pictures with exact frame numbers (`video_decoding.py`), reading and labeling colors (`video_colors.py`), the 720×1280 picture that all measurements use (`measuring_canvas.py`), sound, fonts and drawing of the contact sheets.
-- `vision/` locates hands, faces and bodies with Apple's Vision framework. `apple_vision.swift` is compiled into `tools/.build/` on first use. The clip check sends it decoded frames through a pipe and keeps what it found in `tools/.build/people_cache/`, so a second run on the same clip skips that step. Delete the folder to free the space.
+- `vision/` locates hands, faces and bodies with Apple's Vision framework. `apple_vision.swift` is compiled into `tools/.build/` on first use. The clip check sends it decoded frames through a pipe (`vision_pipe.py`) and keeps what it found in `tools/.build/people_cache/` (`people_locator.py`), so a second run on the same clip skips that step. A new FFmpeg, macOS version or Vision program starts a fresh entry. Delete the folder to free the space.
 - Each file is named after the one thing it takes care of, such as `film_join/cut_points.py` or `episode_pack/subtitles.py`.
 
 Style of the code: short functions whose names say what they do. A function only has a docstring when it calls something outside Python, such as FFmpeg, the Swift compiler or Apple Vision. If a function seems to need a comment, split it or find a better name.

@@ -10,7 +10,6 @@ import support
 
 from shared import python_environment
 from shared.ffmpeg import (
-    count_stored_frames,
     decode_and_count_frames,
     list_frame_times,
     probe_media,
@@ -74,6 +73,11 @@ class FfmpegTest(support.TemporaryFolderTest, support.StopTest):
             "yuvj420p(pc, bt470bg/bt470bg/smpte170m)": ("pc", "bt470bg", "bt470bg", "smpte170m"),
             "yuv420p(progressive)": (None, None, None, None),
             "yuv420p(tv, bt709, top coded first (swapped))": ("tv", "bt709", "bt709", "bt709"),
+            "yuv420p10le(tv, bt2020nc/bt2020/smpte2084)": ("tv", "bt2020nc", "bt2020", "smpte2084"),
+            "gbrp(pc, gbr/bt709/iec61966-2-1, progressive)": ("pc", "gbr", "bt709", "iec61966-2-1"),
+            "yuvj444p(pc, progressive)": ("pc", None, None, None),
+            "yuv422p10le(tv, progressive)": ("tv", None, None, None),
+            "uyvy422": (None, None, None, None),
         }
         for pixel_format, (color_range, matrix, primaries, transfer) in tags.items():
             video = read_picture_stream(line.format(pixel_format))
@@ -87,7 +91,7 @@ class FfmpegTest(support.TemporaryFolderTest, support.StopTest):
 
     def test_counts_frames(self):
         clip = support.PROJECT_FOLDER / support.small_clip()
-        self.assertEqual([count_stored_frames(clip), len(list_frame_times(clip))], [48, 48])
+        self.assertEqual(len(list_frame_times(clip)), 48)
         self.assertEqual(decode_and_count_frames(clip), (48, True))
 
     def test_notices_a_damaged_clip(self):

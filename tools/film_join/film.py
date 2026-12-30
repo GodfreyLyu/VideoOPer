@@ -12,7 +12,7 @@ from film_join.frame_adjustments import apply_gain
 from film_join.part import Part
 from film_join.timeline_checks import check_part_in_film, check_unique_names
 from shared.errors import Stop
-from shared.ffmpeg import count_stored_frames, probe_media
+from shared.ffmpeg import list_frame_times, probe_media
 from shared.project_config import CONFIG
 from shared.video_colors import to_rgb
 from shared.video_decoding import SEEK_MARGIN, decode_frames
@@ -82,7 +82,7 @@ class Film:
         video = probe_media(path)["video"]
         if not video:
             raise Stop(f"{path} has no picture")
-        end = count_stored_frames(path) / video["fps"]
+        end = len(list_frame_times(path)) / video["fps"]
         part = {"name": Path(path).stem, "file": str(path), "to": end, "match_color": True}
         return cls({"fps": video["fps"], "parts": [part]})
 
@@ -129,7 +129,7 @@ class Film:
         self.color_settings = result["settings"]
 
     def decode(self, part, first_frame=0, last_frame=None):
-        filters = to_rgb(part.video, f"w={WIDTH}", f"h={HEIGHT}")
+        filters = [to_rgb(part.video, f"w={WIDTH}", f"h={HEIGHT}")]
         frames = decode_frames(part.path, (WIDTH, HEIGHT), filters, part.frame_times, first_frame, last_frame)
         for number, picture in frames:
             yield number, part.adjust_position(picture)

@@ -6,8 +6,8 @@ import support
 
 from shared.ffmpeg import ffmpeg_program, list_frame_times, probe_media, run_ffmpeg
 from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH, read_canvas_picture
-from shared.video_colors import BT709_TAGS, RGB_TO_BT709, to_rgb
-from shared.video_decoding import SEEK_MARGIN, decode_all_pictures, decode_frames
+from shared.video_colors import BT709_TAGS, RGB_TO_BT709, conversion_options, to_rgb
+from shared.video_decoding import SEEK_MARGIN, decode_frames, decode_pictures
 
 BAR_COLORS = [[235, 235, 235], [235, 235, 16], [16, 235, 235], [16, 235, 16], [235, 16, 235], [235, 16, 16]]
 BAR_WIDTH, BARS_HEIGHT = 32, 64
@@ -46,7 +46,7 @@ def bar_centers(picture):
 
 
 def decode_first_picture(path, filters):
-    return decode_all_pictures(path, BARS_SIZE, filters)[0]
+    return list(decode_pictures(path, BARS_SIZE, [filters]))[0]
 
 
 def largest_error(picture):
@@ -60,6 +60,22 @@ class ColorConversionTest(support.TemporaryFolderTest):
         self.assertEqual(video["colors"], {"range": None, "matrix": None, "primaries": None, "transfer": None})
         self.assertLessEqual(largest_error(decode_first_picture(path, to_rgb(video))), 2)
         self.assertGreater(largest_error(decode_first_picture(path, "format=rgb24")), 15)
+
+    def test_reads_untagged_packed_yuv_as_bt709(self):
+        packed = TO_BT709_UNTAGGED.replace("format=yuv420p", "format=uyvy422")
+        path = encode_bars(self.folder / "packed.nut", packed, ("-c:v", "rawvideo"))
+        video = probe_media(path)["video"]
+        self.assertEqual(video["pix"], "uyvy422")
+        self.assertLessEqual(largest_error(decode_first_picture(path, to_rgb(video))), 3)
+        self.assertGreater(largest_error(decode_first_picture(path, "format=rgb24")), 15)
+
+    def test_leaves_pictures_without_a_color_matrix_alone(self):
+        untagged = {"range": None, "matrix": None, "primaries": None, "transfer": None}
+        for pixel_format in ("gbrp", "rgb24", "bgra", "gray", "ya8", "pal8", "x2rgb10le"):
+            self.assertEqual(conversion_options({"pix": pixel_format, "colors": untagged}), [], pixel_format)
+        for pixel_format in ("uyvy422", "yuyv422", "p010le", "nv12", "yuv420p"):
+            options = conversion_options({"pix": pixel_format, "colors": untagged})
+            self.assertEqual(options, ["in_color_matrix=bt709", "in_range=tv"], pixel_format)
 
     def test_follows_the_tags_of_bt601_video(self):
         path = encode_bars(self.folder / "bt601.mp4", TO_BT601, TAGGED_BT601)
@@ -86,31 +102,78 @@ class CanvasTest(support.TemporaryFolderTest):
         self.assertEqual(np.flatnonzero(column > 128)[[0, -1]].tolist(), [280, 999])
 
 
+def encode_test_pattern(path, *options, seconds=6):
+    picture = ("-f", "lavfi", "-i", f"testsrc2=size=64x112:rate=24:duration={seconds}")
+    run_ffmpeg(*picture, "-c:v", "libx264", "-bf", "3", "-pix_fmt", "yuv420p", *options, path)
+    return path
+
+
 class SeekingTest(support.TemporaryFolderTest):
     def setUp(self):
         super().setUp()
-        self.path = self.folder / "seek.mp4"
-        picture = ("-f", "lavfi", "-i", "testsrc2=size=64x112:rate=24:duration=6")
-        run_ffmpeg(*picture, "-c:v", "libx264", "-g", "30", "-bf", "3", "-pix_fmt", "yuv420p", self.path)
-        self.filters = to_rgb(probe_media(self.path)["video"])
-        self.times = list_frame_times(self.path)
+        self.use(encode_test_pattern(self.folder / "seek.mp4", "-g", "30"))
 
-    def decode(self, first_frame=0, last_frame=None):
-        return list(decode_frames(self.path, (64, 112), self.filters, self.times, first_frame, last_frame))
+    def use(self, path):
+        self.path = path
+        self.filters = [to_rgb(probe_media(path)["video"])]
+        self.times = list_frame_times(path)
+
+    def decode(self, first_frame=0, last_frame=None, frame_times=None):
+        times = frame_times or self.times
+        return list(decode_frames(self.path, (64, 112), self.filters, times, first_frame, last_frame))
+
+    def assert_seeks_exactly(self, firsts):
+        everything = self.decode()
+        self.assertEqual(len(everything), len(self.times))
+        for first in firsts:
+            frames = self.decode(first, first + 2)
+            numbers = list(range(first, min(first + 3, len(everything))))
+            self.assertEqual([number for number, _ in frames], numbers)
+            for number, picture in frames:
+                self.assertTrue(np.array_equal(picture, everything[number][1]), f"frame {number}")
+
+    def far_from_the_start(self):
+        return round(SEEK_MARGIN * 24) + 40
 
     def test_lists_the_time_of_every_frame(self):
         self.assertEqual(len(self.times), 144)
         self.assertAlmostEqual(self.times[25] - self.times[24], 1 / 24)
 
     def test_gives_the_same_frames_as_decoding_from_the_start(self):
-        everything = self.decode()
-        far_from_the_start = round(SEEK_MARGIN * 24) + 40
-        for first in (1, 2, 29, 30, 31, far_from_the_start, 142):
-            frames = self.decode(first, first + 2)
-            self.assertEqual([number for number, _ in frames], list(range(first, min(first + 3, 144))))
-            for number, picture in frames:
-                self.assertTrue(np.array_equal(picture, everything[number][1]), f"frame {number}")
+        self.assert_seeks_exactly((1, 2, 29, 30, 31, self.far_from_the_start(), 142))
 
     def test_seeks_by_number_when_the_times_are_unknown(self):
-        frames = list(decode_frames(self.path, (64, 112), self.filters, [None] * 144, 50, 50))
+        frames = self.decode(50, 50, [None] * 144)
         self.assertTrue(np.array_equal(frames[0][1], self.decode(50, 50)[0][1]))
+
+    def test_counts_frames_when_seeking_misses_the_frame(self):
+        between = [self.times[59] + share / 24 for share in (0.25, 0.5, 0.75)]
+        missing_frame = [*self.times[:59], *between, *self.times[62:]]
+        frames = self.decode(60, 60, missing_frame)
+        self.assertTrue(np.array_equal(frames[0][1], self.decode(60, 60)[0][1]))
+
+    def test_gives_nothing_after_the_last_frame(self):
+        self.assertEqual(self.decode(144, 150), [])
+
+    def test_follows_the_edit_list_of_a_cut_clip(self):
+        cut = self.folder / "cut.mp4"
+        run_ffmpeg("-ss", 2.3, "-i", self.path, "-t", 3, "-c", "copy", cut)
+        self.use(cut)
+        self.assert_seeks_exactly((1, 30, self.far_from_the_start(), len(self.times) - 2))
+
+    def test_finds_frames_in_a_transport_stream_with_long_groups(self):
+        self.use(encode_test_pattern(self.folder / "long_groups.ts", "-g", "250", "-f", "mpegts"))
+        self.assertGreater(self.times[0], 0)
+        self.assert_seeks_exactly((1, self.far_from_the_start(), 100, 142))
+
+    def test_finds_frames_in_a_clip_that_starts_late(self):
+        self.use(encode_test_pattern(self.folder / "late.mp4", "-g", "30", "-output_ts_offset", "10"))
+        self.assertAlmostEqual(self.times[0], 10, places=2)
+        self.assert_seeks_exactly((1, self.far_from_the_start(), 142))
+
+    def test_finds_frames_in_a_clip_with_a_changing_frame_rate(self):
+        dropped = ("-vf", "select=lt(mod(n\\,6)\\,4)", "-fps_mode", "vfr", "-g", "30")
+        self.use(encode_test_pattern(self.folder / "changing.mp4", *dropped))
+        gaps = set(np.round(np.diff(self.times), 3).tolist())
+        self.assertEqual(gaps, {round(1 / 24, 3), round(3 / 24, 3)})
+        self.assert_seeks_exactly((1, 3, 4, self.far_from_the_start(), len(self.times) - 1))

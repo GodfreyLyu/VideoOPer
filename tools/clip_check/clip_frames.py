@@ -3,10 +3,10 @@ import numpy as np
 from PIL import Image
 
 from shared.errors import Stop
-from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH, QUARTER_CANVAS_SIZE, read_canvas_frames
+from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_SIZE, CANVAS_WIDTH, QUARTER_CANVAS_SIZE, open_on_canvas
 from shared.missing_values import missing_values_allowed
 from shared.wording import counted
-from vision.apple_vision import locate_people_in_frames
+from vision.people_locator import PeopleLocator
 
 HALF_CANVAS_SIZE = (CANVAS_WIDTH // 2, CANVAS_HEIGHT // 2)
 FEWEST_FRAMES = 12
@@ -32,12 +32,9 @@ HEAD_AND_SHOULDERS = slice(4, None)
 HEAD_AND_NECK = slice(6, None)
 
 
-def read_frames(path, interval=None, frame_rate=None):
+def open_clip(path, interval=None, frame_rate=None):
     start, seconds = (interval[0], interval[1] - interval[0]) if interval else (None, None)
-    pictures = read_canvas_frames(path, start, seconds, frame_rate)
-    if len(pictures) < FEWEST_FRAMES:
-        raise Stop(f"{path} has only {counted(len(pictures), 'frame')}")
-    return pictures
+    return open_on_canvas(path, start, seconds, frame_rate)
 
 
 def half_size(picture):
@@ -47,6 +44,16 @@ def half_size(picture):
 def quarter_size_gray(half_size_picture):
     gray = cv2.cvtColor(half_size_picture, cv2.COLOR_RGB2GRAY)
     return cv2.resize(gray, QUARTER_CANVAS_SIZE, interpolation=cv2.INTER_AREA)
+
+
+def read_half_size_frames(video, locator):
+    half_size_frames = []
+    for picture in video.pictures():
+        locator.send(picture)
+        half_size_frames.append(half_size(picture))
+    if len(half_size_frames) < FEWEST_FRAMES:
+        raise Stop(f"{video.path} has only {counted(len(half_size_frames), 'frame')}")
+    return np.stack(half_size_frames)
 
 
 def joints_of_main_person(people):
@@ -75,11 +82,13 @@ def shared_duration(source, clip):
 class ClipFrames:
     def __init__(self, path, duration, interval=None, frame_rate=None):
         self.duration = duration
-        self.pictures = read_frames(path, interval, frame_rate)
-        self.count = len(self.pictures)
-        self.half_size = np.stack([half_size(picture) for picture in self.pictures])
+        self.video = open_clip(path, interval, frame_rate)
+        with PeopleLocator(CANVAS_SIZE, self.video.description()) as locator:
+            self.half_size = read_half_size_frames(self.video, locator)
+            self.people = locator.people()
+        self.count = len(self.half_size)
         self.gray = np.stack([quarter_size_gray(picture) for picture in self.half_size]).astype(np.float32)
-        self.people = locate_people_in_frames(self.pictures)
+        self.full_size = {}
         self.joints = smooth_joints(np.stack([joints_of_main_person(people) for people in self.people]))
 
     @property
@@ -92,8 +101,17 @@ class ClipFrames:
     def frames_at(self, times):
         return [self.frame_at(seconds) for seconds in times]
 
+    def pictures_of_frames(self, frames):
+        missing = set(frames) - set(self.full_size)
+        if missing:
+            self.full_size |= self.video.pictures_of_frames(missing)
+        return [self.full_size[frame] for frame in frames]
+
+    def keep_pictures_at(self, times):
+        self.pictures_of_frames(self.frames_at(times))
+
     def picture_at(self, seconds):
-        return Image.fromarray(self.pictures[self.frame_at(seconds)])
+        return Image.fromarray(self.pictures_of_frames([self.frame_at(seconds)])[0])
 
     def face_near(self, seconds):
         wanted = self.frame_at(seconds)

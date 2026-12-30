@@ -1,5 +1,6 @@
 import subprocess
 import tempfile
+from contextlib import closing
 
 import numpy as np
 
@@ -13,7 +14,7 @@ SEEK_MARGIN = 1.5
 def start_decoder(path, filters, input_options, output_options, messages):
     """Starts FFmpeg, which writes the decoded pictures as raw RGB to a pipe."""
     command = [ffmpeg_program(), "-v", "error", "-nostdin", *map(str, input_options), "-i", str(path)]
-    command += ["-map", "0:v:0", *map(str, output_options), "-fps_mode", "passthrough", "-vf", filters]
+    command += ["-map", "0:v:0", *map(str, output_options), "-fps_mode", "passthrough", "-vf", ",".join(filters)]
     command += ["-f", "rawvideo", "-"]
     return subprocess.Popen(command, stdout=subprocess.PIPE, stderr=messages, bufsize=PIPE_BUFFER)
 
@@ -42,32 +43,61 @@ def decode_pictures(path, size, filters, input_options=(), output_options=()):
             decoder.wait()
 
 
-def decode_all_pictures(path, size, filters, input_options=(), output_options=()):
-    return np.stack(list(decode_pictures(path, size, filters, input_options, output_options)))
-
-
 def time_between_frames(frame_times, frame):
     return (frame_times[frame - 1] + frame_times[frame]) / 2
 
 
-def seek_to_frame(frame_times, frame):
-    if not frame:
-        return (), ""
-    if frame_times[frame] is None:
-        return (), f"select=gte(n\\,{frame}),"
-    wanted = time_between_frames(frame_times, frame)
+def time_after_frame(frame_times, frame):
+    if frame + 1 < len(frame_times):
+        return time_between_frames(frame_times, frame + 1)
+    return 2 * frame_times[frame] - time_between_frames(frame_times, frame)
+
+
+def can_seek_to(frame_times, frame):
+    return frame > 0 and None not in frame_times[frame - 1 : frame + 2]
+
+
+def seek_by_time(frame_times, frame):
+    wanted, following = time_between_frames(frame_times, frame), time_after_frame(frame_times, frame)
     start = wanted - frame_times[0] - SEEK_MARGIN
     seek = ("-ss", f"{start:.6f}") if start > 0 else ()
-    return ("-copyts", *seek), f"select=gte(t\\,{wanted:.6f}),"
+    starts_at_the_wanted_frame = f"gte(selected_n\\,1)+lt(t\\,{following:.6f})"
+    return ("-copyts", *seek), f"select=gte(t\\,{wanted:.6f})*({starts_at_the_wanted_frame})"
+
+
+def select_by_number(frame):
+    return f"select=gte(n\\,{frame})"
+
+
+def start_after_seeking(path, size, filters, frame_times, frame):
+    input_options, selection = seek_by_time(frame_times, frame)
+    pictures = decode_pictures(path, size, [selection, *filters], input_options)
+    first = next(pictures, None)
+    if first is None:
+        pictures.close()
+        return None
+    return first, pictures
+
+
+def pictures_from_frame(path, size, filters, frame_times, frame):
+    if not frame:
+        yield from decode_pictures(path, size, filters)
+        return
+    started = start_after_seeking(path, size, filters, frame_times, frame) if can_seek_to(frame_times, frame) else None
+    if started is None:
+        yield from decode_pictures(path, size, [select_by_number(frame), *filters])
+        return
+    first, following = started
+    with closing(following):
+        yield first
+        yield from following
 
 
 def decode_frames(path, size, filters, frame_times, first_frame=0, last_frame=None):
-    input_options, selection = seek_to_frame(frame_times, first_frame)
-    pictures = decode_pictures(path, size, selection + filters, input_options)
-    try:
+    if first_frame >= len(frame_times):
+        return
+    with closing(pictures_from_frame(path, size, filters, frame_times, first_frame)) as pictures:
         for number, picture in enumerate(pictures, first_frame):
             yield number, picture
             if number == last_frame:
                 return
-    finally:
-        pictures.close()
