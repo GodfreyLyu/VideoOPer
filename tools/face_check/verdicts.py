@@ -8,6 +8,10 @@ LIKE = CONFIG["face"]["like"]
 UNLIKE = CONFIG["face"]["unlike"]
 SAME_ANGLE = CONFIG["face"]["same_angle"]
 DEEP_LINES = CONFIG["face"]["mark"]
+IDENTITY_SAME = CONFIG["face"]["identity"]["same"]
+DECLINE = CONFIG["face"]["identity"]["decline"]
+SMOOTH_SKIN = CONFIG["face"]["skin"]["smooth"]
+ROUGH_SKIN = CONFIG["face"]["skin"]["rough"]
 BORDERLINE_MARGIN = 0.015
 FEWEST_FRAMES = 3
 FEWEST_FRONT_SHARE = 0.05
@@ -15,6 +19,10 @@ FEWEST_FRONT_SHARE = 0.05
 
 def has_deep_cheek_lines(face):
     return (face.cheek_lines or 0) > DEEP_LINES
+
+
+def is_another_identity(face):
+    return face.identity_similarity is not None and face.identity_similarity < IDENTITY_SAME
 
 
 def is_doubtful(face, is_image):
@@ -97,6 +105,50 @@ def judge_clip(scores):
     return judge_front_views(scores) + judge_other_angles(scores) + judge_cheek_lines(scores)
 
 
+def judge_identity_by_angle(identity):
+    return [
+        f"{group} views score {similarity:.2f} against the references with SFace, below {IDENTITY_SAME}. "
+        "**It may be another person**"
+        for group, (count, similarity) in identity.by_angle.items()
+        if count >= FEWEST_FRAMES and similarity < IDENTITY_SAME
+    ]
+
+
+def judge_drift(drift):
+    if drift is None:
+        return []
+    notes = [
+        f"the face changes suddenly at {seconds:.2f} s, its SFace similarity to the start falls by {size:.2f}. "
+        "**Look at the frames around it**"
+        for seconds, size in drift.drops
+    ]
+    if drift.decline >= DECLINE:
+        notes.append(
+            f"the face drifts away from how it looks at the start, its SFace similarity falls by {drift.decline:.2f} "
+            "without a sudden change. **Compare the first and the last frames**"
+        )
+    return notes
+
+
+def judge_identity(identity):
+    return [] if identity.skipped else judge_identity_by_angle(identity) + judge_drift(identity.drift)
+
+
+def judge_skin_area(area, count, ratio):
+    if count < FEWEST_FRAMES or SMOOTH_SKIN <= ratio <= ROUGH_SKIN:
+        return []
+    advice = "It may look waxy or plastic" if ratio < SMOOTH_SKIN else "Look for extra wrinkles or noise"
+    return [
+        f"the skin on the {area} has {ratio:.2f} times the fine detail of the source at the same moments. **{advice}**"
+    ]
+
+
+def judge_skin(skin):
+    if skin is None:
+        return []
+    return [note for area, (count, ratio) in skin.by_area.items() for note in judge_skin_area(area, count, ratio)]
+
+
 def judge_image(face):
     if not face.is_front_view:
         verdict = "not a front view, judge by eye"
@@ -106,6 +158,8 @@ def judge_image(face):
         verdict = "borderline, look closely"
     else:
         verdict = "may be another face"
+    if is_another_identity(face):
+        verdict += ", SFace sees another person"
     return verdict + (", deep cheek lines" if has_deep_cheek_lines(face) else "")
 
 
@@ -113,5 +167,5 @@ def judge_images(faces):
     return [
         f"image {face.seconds}, {face.path.name}: {judge_image(face)}"
         for face in faces
-        if is_doubtful(face, is_image=True) or has_deep_cheek_lines(face)
+        if is_doubtful(face, is_image=True) or is_another_identity(face) or has_deep_cheek_lines(face)
     ]

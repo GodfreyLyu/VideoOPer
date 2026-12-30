@@ -66,6 +66,11 @@ def cheeks_facing_camera(band, lips, turn):
     return [right] if turn < -TURNED else [left, right]
 
 
+def move_brows(placement, landmarks):
+    brows = landmarks.get("lb", []) + landmarks.get("rb", [])
+    return placement.move_points(brows) if brows else np.zeros((0, 2))
+
+
 def measure_cheek_lines(picture, outline, lips, turn):
     depth = dark_line_depth(picture)
     cheeks = cheeks_facing_camera(cheek_band(outline, lips), lips, turn)
@@ -74,6 +79,9 @@ def measure_cheek_lines(picture, outline, lips, turn):
 
 
 class AlignedFace:
+    identity = None
+    identity_similarity = None
+
     def __init__(self, path, landmarks, seconds=0):
         placement = FacePlacement(landmarks)
         nose = placement.move_points(landmarks["nose"]).mean(0)
@@ -85,8 +93,10 @@ class AlignedFace:
         self.turn = (nose[0] - EYES_CENTER[0]) / EYES_TO_MOUTH
         self.down = (nose[1] - EYES_CENTER[1]) / EYES_TO_MOUTH
         self.mouth_opening = self.measure_mouth_opening(placement, landmarks["mouth"])
-        outline, lips = placement.move_points(landmarks["contour"]), placement.move_points(landmarks["lips"])
-        self.cheek_lines = measure_cheek_lines(self.picture, outline, lips, self.turn)
+        self.outline = placement.move_points(landmarks["contour"])
+        self.lips = placement.move_points(landmarks["lips"])
+        self.brows = move_brows(placement, landmarks)
+        self.cheek_lines = measure_cheek_lines(self.picture, self.outline, self.lips, self.turn)
 
     @staticmethod
     def measure_mouth_opening(placement, inner_lips):

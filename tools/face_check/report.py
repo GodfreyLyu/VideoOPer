@@ -1,4 +1,14 @@
-from face_check.verdicts import DEEP_LINES, LIKE, UNLIKE, judge_image
+from face_check.identity_drift import DROP
+from face_check.verdicts import (
+    DECLINE,
+    DEEP_LINES,
+    IDENTITY_SAME,
+    LIKE,
+    ROUGH_SKIN,
+    SMOOTH_SKIN,
+    UNLIKE,
+    judge_image,
+)
 from shared.project_config import CONFIG
 from shared.wording import counted
 
@@ -8,6 +18,7 @@ QUESTIONS = (
     "creases by the mouth or hollow cheeks while speaking, turning or looking down; is it the same person."
 )
 THRESHOLDS = f"Below {LIKE} look closely, below {UNLIKE} it is probably another face"
+NO_SOURCE = "Skin texture not compared: name the source footage with --source."
 
 
 def number_or_none(value, digits):
@@ -20,7 +31,55 @@ def list_notes(notes, noun, all_clear):
     return [f"**{counted(len(notes), noun)} to look at.**", "", *(f"- {note}" for note in notes)]
 
 
-def clip_report(clip_name, frame_count, scores, notes):
+def describe_angles(by_angle):
+    return ", ".join(f"{group} {similarity:.2f}" for group, (_, similarity) in by_angle.items())
+
+
+def identity_rows(identity):
+    if identity.skipped:
+        return []
+    found = f"{number_or_none(identity.similarity, 2)} ({counted(identity.frames, 'frame')})"
+    angles = describe_angles(identity.by_angle)
+    return [
+        f"| Identity against the references, SFace | {found}{', ' + angles if angles else ''} "
+        f"| Below {IDENTITY_SAME} it is probably another person. Each angle is compared with references at that angle |",
+        *drift_rows(identity.drift),
+    ]
+
+
+def drift_rows(drift):
+    if drift is None:
+        return []
+    return [
+        f"| Identity over time, SFace | lowest {drift.lowest:.2f} against the start, "
+        f"{counted(len(drift.drops), 'sudden drop')}, slow decline {drift.decline:.2f} "
+        f"| A drop of {DROP} within a few frames, or a decline of {DECLINE} over the clip, means the face drifts |"
+    ]
+
+
+def skin_rows(skin):
+    if skin is None:
+        return []
+    areas = ", ".join(
+        f"{area} {number_or_none(ratio, 2)} ({counted(count, 'frame')})"
+        for area, (count, ratio) in skin.by_area.items()
+    )
+    return [
+        f"| Skin texture against the source at the same moments | {areas} "
+        f"| Below {SMOOTH_SKIN} smoother than the source, may look waxy. Above {ROUGH_SKIN} more lines or noise |"
+    ]
+
+
+def as_paragraphs(lines):
+    return [part for line in lines for part in (line, "")]
+
+
+def skipped_checks(identity, skin):
+    lines = [identity.skipped] if identity.skipped else []
+    return lines + ([] if skin else [NO_SOURCE])
+
+
+def clip_report(clip_name, frame_count, scores, notes, identity, skin):
     too_few = ", too few to rely on" if scores.front_frames and not scores.has_enough_front_views else ""
     front = f"{number_or_none(scores.front_similarity, 2)} ({counted(scores.front_frames, 'frame')}{too_few})"
     other = f"{number_or_none(scores.same_angle_similarity, 2)} ({counted(scores.other_angles, 'frame')})"
@@ -40,14 +99,21 @@ def clip_report(clip_name, frame_count, scores, notes):
         "| Only catches a change of style, cannot tell similar people apart |",
         f"| Cheek lines while speaking | {number_or_none(scores.cheek_lines, 1)} "
         f"| Above {DEEP_LINES} watch for nasolabial folds. Light affects it, so treat it as a hint |",
+        *identity_rows(identity),
+        *skin_rows(skin),
         "",
+        *as_paragraphs(skipped_checks(identity, skin)),
         QUESTIONS,
     ]
 
 
-def image_report(faces, notes):
+def describe_image(face):
+    identity = number_or_none(face.identity_similarity, 2)
+    return f"| {face.seconds} | {face.path.name} | {face.similarity:.2f} | {identity} | {judge_image(face)} |"
+
+
+def image_report(faces, notes, identity):
     all_clear = "**By the numbers all of them match the portrait. Age still has to be judged by eye.**"
-    rows = [f"| {face.seconds} | {face.path.name} | {face.similarity:.2f} | {judge_image(face)} |" for face in faces]
     return [
         f"# Face check, {NAME}: images",
         "",
@@ -55,9 +121,10 @@ def image_report(faces, notes):
         "",
         f"Contact sheet: [sheet.jpg](sheet.jpg). {THRESHOLDS}.",
         "",
-        "| No. | File | Similarity to the portrait | Verdict |",
-        "| --- | --- | --- | --- |",
-        *rows,
+        "| No. | File | Similarity to the portrait | Identity, SFace | Verdict |",
+        "| --- | --- | --- | --- | --- |",
+        *map(describe_image, faces),
         "",
+        *as_paragraphs([identity.skipped] if identity.skipped else []),
         QUESTIONS,
     ]

@@ -6,12 +6,16 @@ from pathlib import Path
 from face_check.angle_bank import load_bank, make_bank, parse_bank_ranges
 from face_check.contact_sheet import write_contact_sheet
 from face_check.face_finder import extract_frames, find_faces
+from face_check.face_identity import check_identity
 from face_check.frame_choice import choose_frames, choose_images
 from face_check.likeness import score_likeness
 from face_check.report import clip_report, image_report
-from face_check.verdicts import judge_clip, judge_images, summarize_faces
+from face_check.face_json import describe_check, describe_identity, describe_skin
+from face_check.skin_texture import compare_skin_with_source
+from face_check.source_footage import open_source_footage
+from face_check.verdicts import judge_clip, judge_identity, judge_images, judge_skin, summarize_faces
 from shared.errors import Stop
-from shared.files import sha256_of, unused_path, write_and_print_report, write_json
+from shared.files import unused_path, write_and_print_report, write_json
 from shared.project_config import CONFIG, CONFIG_NAME, PROJECT_FOLDER, path_in_project
 from shared.wording import counted
 
@@ -40,6 +44,9 @@ def parse_arguments():
         type=parse_bank_ranges,
         help="build the angle bank from an approved film",
     )
+    parser.add_argument("--source", help="source footage of the clip, to compare the skin texture")
+    parser.add_argument("--source-from", dest="source_start", type=float, help="start in the source (seconds)")
+    parser.add_argument("--source-to", dest="source_end", type=float, help="end in the source (seconds)")
     return parser.parse_args()
 
 
@@ -53,6 +60,19 @@ def check_inputs(paths):
         raise Stop(f"cannot find the file {missing[0]}")
     if len(paths) > 1 and not all(is_image(path) for path in paths):
         raise Stop("only one video at a time, though several images are fine")
+
+
+def check_source_options(options, paths):
+    if not options.source and (options.source_start is not None or options.source_end is not None):
+        raise Stop("--source-from and --source-to need --source")
+    if options.source and is_image(paths[0]):
+        raise Stop("--source only works with a video")
+
+
+def open_source(options, clip):
+    if not options.source:
+        return None
+    return open_source_footage(Path(options.source).resolve(), options.source_start, options.source_end, clip)
 
 
 def reference_portraits():
@@ -93,58 +113,26 @@ def find_faces_in_clip(path, start, end, folder):
     return FaceCheck([path], False, interval, len(files), faces)
 
 
-def rounded(value, digits):
-    return None if value is None else round(float(value), digits)
-
-
-def describe_face(face):
-    return {
-        "t": round(float(face.seconds), 3),
-        "front": face.is_front_view,
-        "sim": round(face.similarity, 3),
-        "same": rounded(face.same_angle_similarity, 3),
-        "open": round(float(face.mouth_opening), 3),
-        "turn": round(float(face.turn), 3),
-        "down": round(float(face.down), 3),
-        "mark": rounded(face.cheek_lines, 1),
-    }
-
-
-def describe_check(check, scores, notes, chosen):
-    names = [path_in_project(path) for path in check.inputs]
-    checksums = [sha256_of(path) for path in check.inputs]
-    return {
-        "clip": names if check.are_images else names[0],
-        "clip_sha256": checksums if check.are_images else checksums[0],
-        "interval_s": list(check.interval),
-        "frames": check.frame_count,
-        "faces": scores.faces,
-        "front_frames": scores.front_frames,
-        "front_similarity": rounded(scores.front_similarity, 3),
-        "same_angle_similarity": rounded(scores.same_angle_similarity, 3),
-        "speaking_frames": scores.speaking_frames,
-        "speaking_cheek_mark": rounded(scores.cheek_lines, 1),
-        "notes": notes,
-        "sheet": [{"t": round(float(face.seconds), 2), "why": sorted(reasons)} for face, reasons in chosen],
-        "per_frame": [describe_face(face) for face in check.faces],
-    }
-
-
-def score_and_report(check, portraits, out):
-    references = find_reference_faces(portraits)
-    score_likeness(check.faces, references, load_bank())
-    chosen = choose_images(check.faces) if check.are_images else choose_frames(check.faces)
-    scores = summarize_faces(check.faces)
-    name = check.inputs[0].name
+def judge_and_write_report_lines(check, scores, identity, skin):
     if check.are_images:
         notes = judge_images(check.faces)
-        lines = image_report(check.faces, notes)
-    else:
-        notes = judge_clip(scores)
-        lines = clip_report(name, check.frame_count, scores, notes)
+        return notes, image_report(check.faces, notes, identity)
+    notes = judge_clip(scores) + judge_identity(identity) + judge_skin(skin)
+    return notes, clip_report(check.inputs[0].name, check.frame_count, scores, notes, identity, skin)
+
+
+def score_and_report(check, portraits, source, folder, out):
+    references, bank = find_reference_faces(portraits), load_bank()
+    score_likeness(check.faces, references, bank)
+    identity = check_identity(check.faces, references + bank, check.are_images)
+    skin = compare_skin_with_source(check.faces, source, check.interval, folder) if source else None
+    chosen = choose_images(check.faces) if check.are_images else choose_frames(check.faces)
+    scores = summarize_faces(check.faces)
+    notes, lines = judge_and_write_report_lines(check, scores, identity, skin)
     out.mkdir(parents=True)
     write_contact_sheet(out / "sheet.jpg", chosen, references[0], check.inputs[0].stem, check.are_images)
-    write_json(out / "face.json", describe_check(check, scores, notes, chosen))
+    result = describe_check(check, scores, notes, chosen)
+    write_json(out / "face.json", result | {"identity": describe_identity(identity), "skin": describe_skin(skin)})
     write_and_print_report(out, lines)
 
 
@@ -157,15 +145,17 @@ def run():
     options = parse_arguments()
     paths = [Path(name).resolve() for name in options.clip]
     check_inputs(paths)
+    check_source_options(options, paths)
     if options.make_bank:
         make_bank(paths[0], options.make_bank)
         return
     portraits = reference_portraits()
+    source = open_source(options, paths[0])
     out = output_folder(options, paths[0])
     with tempfile.TemporaryDirectory(prefix="check_face_") as folder:
         if is_image(paths[0]):
             check = find_faces_in_images(paths)
         else:
             check = find_faces_in_clip(paths[0], options.start, options.end, folder)
-        score_and_report(check, portraits, out)
+        score_and_report(check, portraits, source, folder, out)
     print("Folder: " + path_in_project(out))

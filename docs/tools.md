@@ -53,7 +53,11 @@ Takes about 10 seconds. It checks one video, or one or more images. First add yo
 python3 tools/check_face.py EP01/Phase3/raw/opening.mp4
 python3 tools/check_face.py film.mp4 --from 4.25 --to 7.5
 python3 tools/check_face.py portrait1.png portrait2.png
+python3 tools/check_face.py EP01/Phase4/raw/S01.mp4 --source EP01/source/original.mov --source-from 37 --source-to 44
 ```
+
+- `--source` also compares the skin texture with the source footage at the same moments. `--source-from` and `--source-to` mean the same as `--from` and `--to` of the clip check: the clip covers that stretch of the source, stretched to the length of the clip. If the source is already trimmed, leave them out.
+- `--from` and `--to` still choose the part of the clip that is checked.
 
 Results go to `review/FACE_<clip name>/`, one level above the clip. Read the report first, then look at `sheet.jpg` once. The sheet shows frames with speech, turning, looking down and the most suspect moments. Below each frame, the reference portrait is on the left and the closest angle from an approved film is on the right.
 
@@ -62,8 +66,11 @@ Results go to `review/FACE_<clip name>/`, one level above the clip. Read the rep
 | Front views against the portrait | Front views only. During calibration the same face scored about 0.95, another person with similar looks 0.90 to 0.91, an anime style about 0.84 |
 | Same angle | Compares side views and lowered heads with the angle bank. It only catches a change of style and cannot tell similar people apart |
 | Cheek lines while speaking | Median. During calibration an approved clip scored 1.5 and one that looked too old 4.2. Light affects it, so treat it as a hint |
+| Identity against the references, SFace | Median over the frames, also per head angle: front, turned left, turned right, looking down. Each angle is compared with the portraits and angle bank faces at that angle, or with all of them when there are none. Faces that are small or unclear are left out |
+| Identity over time, SFace | Similarity of every frame to the start of the clip. A sudden drop or a slow decline means the face drifts. The curves are in `face.json`, against the start and against the previous frame |
+| Skin texture against the source | Fine detail on the cheeks and the forehead divided by that of the source at the same moment. 1 is the same, lower is smoother and may look waxy, higher shows more lines or noise. It needs `--source`. In the source it is often another person, so treat it as a hint |
 
-It uses the image features built into macOS, not a model made for recognizing people. A normal score does not prove that the face is right, and a low one may only mean different light or another expression. The thresholds were calibrated on one adult male character. For another character, look at a few clips before you trust them.
+The front view and same angle numbers use the image features built into macOS, not a model made for recognizing people. The identity numbers use SFace, a model made for recognizing people, once you set its files in `face.identity` (see [Configuration](config.md)). Without them that part is skipped. A normal score does not prove that the face is right, and a low one may only mean different light or another expression. The thresholds were calibrated on one adult male character. For another character, look at a few clips before you trust them.
 
 **Angle bank.** Build it once, after the first episode is approved. List a few stretches of time and how many faces to take from each:
 

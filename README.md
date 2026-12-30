@@ -13,7 +13,7 @@ Nothing here goes online, uploads anything or calls a paid service. The tools do
 | When | Tool | What it does | Still needs eyes |
 | --- | --- | --- | --- |
 | A clip comes back | `check_clip.py`, clip check | Compares timing, hand position and body size with the source. Finds flashes, freezes, jumps and black edges | Fingers, real contact |
-| A picture or clip with the lead's face comes back | `check_face.py`, face check | Picks frames with speech, turning and a lowered head, puts them beside the reference portrait and scores the similarity | Age, likeness |
+| A picture or clip with the lead's face comes back | `check_face.py`, face check | Picks frames with speech, turning and a lowered head, puts them beside the reference portrait, scores the similarity and follows the identity over time. With the source it also compares the skin texture | Age, likeness |
 | All clips are approved | `match_colors.py`, color match | Solves white balance and brightness per clip against one reference frame | A glance at the board |
 | After the color match | `join_film.py`, seams and joining | Joins clips from one timeline file, smooths seams, places dialogue, encodes the picture once | Whether seams feel natural |
 | The film is approved | `pack_episode.py`, packing | Exports the versions with sound, silent, opening and comparison plus a project zip, verifies and records each one | Listening, playback on a phone |

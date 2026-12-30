@@ -70,7 +70,7 @@ func locatePeople(_ image: CGImage) -> Json {
   ]
 }
 
-/// Asks Apple Vision for the outline, eyes, nose and mouth of the largest face.
+/// Asks Apple Vision for the outline, eyes, eyebrows, nose and mouth of the largest face.
 func findFaceLandmarks(_ image: CGImage) -> Json {
   let request = VNDetectFaceLandmarksRequest()
   try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
@@ -81,6 +81,8 @@ func findFaceLandmarks(_ image: CGImage) -> Json {
   description["contour"] = pixelPoints(landmarks.faceContour, in: size)
   description["le"] = pixelPoints(landmarks.leftEye, in: size)
   description["re"] = pixelPoints(landmarks.rightEye, in: size)
+  description["lb"] = pixelPoints(landmarks.leftEyebrow, in: size)
+  description["rb"] = pixelPoints(landmarks.rightEyebrow, in: size)
   description["nose"] = pixelPoints(landmarks.nose, in: size)
   description["lips"] = pixelPoints(landmarks.outerLips, in: size)
   description["mouth"] = pixelPoints(landmarks.innerLips, in: size)
