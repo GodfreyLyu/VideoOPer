@@ -17,8 +17,8 @@ LEAST_MOVED_PIXELS = 64
 
 @dataclass(frozen=True)
 class PictureMatch:
-    largest_difference: float
-    worst_frame: int
+    largest_difference: float | None
+    worst_frame: int | None
     different_frames: list
     misplaced_frames: list
 
@@ -60,10 +60,12 @@ def compare_frames(numbers, frames, references, rule):
     return differences, misplaced
 
 
-def summarize(differences, misplaced, first_number, limit):
-    worst = max(differences, key=differences.get, default=first_number)
+def summarize(differences, misplaced, limit):
+    if not differences:
+        return PictureMatch(None, None, [], [])
+    worst = max(differences, key=differences.get)
     different = [number for number, difference in differences.items() if difference > limit]
-    return PictureMatch(round(differences.get(worst, 0.0), 2), worst, different, misplaced)
+    return PictureMatch(round(differences[worst], 2), worst, different, misplaced)
 
 
 def match_pictures(film, video, pictures, numbers, size, rule):
@@ -72,4 +74,4 @@ def match_pictures(film, video, pictures, numbers, size, rule):
         write_reference(reference, size, pictures_of_one_size(pictures, numbers, size))
         with decode_film(film, video) as frames, decode_film(reference, probe_media(reference)["video"]) as references:
             differences, misplaced = compare_frames(numbers, frames, references, rule)
-    return summarize(differences, misplaced, numbers[0], rule.largest_allowed)
+    return summarize(differences, misplaced, rule.largest_allowed)

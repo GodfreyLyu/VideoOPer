@@ -82,13 +82,12 @@ def small_clip(name="clip.mp4", seconds=2, frame_rate=24, size="90x160", sound=F
     return name
 
 
-def clip_without_frames(name):
+def clip_without_frames(name, size="90x160"):
     """Lets FFmpeg copy a clip without its key frames, so that no frame can be decoded."""
     from shared.ffmpeg import run_ffmpeg
 
-    run_ffmpeg(
-        "-i", PROJECT_FOLDER / small_clip(), "-c", "copy", "-bsf:v", "noise=drop=key", "-y", PROJECT_FOLDER / name
-    )
+    clip = PROJECT_FOLDER / small_clip(f"whole_{size}.mp4", size=size)
+    run_ffmpeg("-i", clip, "-c", "copy", "-bsf:v", "noise=drop=key", "-y", PROJECT_FOLDER / name)
     return name
 
 

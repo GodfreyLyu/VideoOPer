@@ -185,6 +185,13 @@ def delivered_picture_size(path):
     return ticks_of_version(file_version(path)).size
 
 
+def has_rotation_flag(path):
+    """Asks FFmpeg for the file and its first frame as stored and looks for a flag that turns or mirrors the picture."""
+    first_frame = ("-map", "0:v:0", "-frames:v", 1, "-vf", "showinfo=checksum=0", "-f", "null", "-")
+    description = call_ffmpeg("-noautorotate", "-i", path, *first_frame).stderr.decode(errors="replace")
+    return bool(re.search(r"display ?matrix: rotation of", description, re.IGNORECASE))
+
+
 def decode_frame_times(path):
     ticks = ticks_of_version(file_version(path))
     return [read_frame_time(time, float(ticks.time_base)) for time in ticks.times]

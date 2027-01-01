@@ -130,7 +130,7 @@ python3 tools/pack_episode.py EP01/Phase5/film_v01/pack.json --check
 python3 tools/pack_episode.py EP01/Phase5/film_v01/pack.json --by NAME
 ```
 
-- **When it stops.** Wrong picture format (it needs 720×1280 H.264 yuv420p with BT.709 colors in limited range, or no color labels), dialogue length or subtitles that do not fit, results of the same name, source footage or a comparison in the project zip, or a rebuild that differs. Fix what the message says and do not work around it.
+- **When it stops.** Wrong picture format (it needs 720×1280 H.264 yuv420p with BT.709 colors in limited range, or no color labels), a rotation flag, dialogue length or subtitles that do not fit, results of the same name, source footage or a comparison in the project zip, or a rebuild that differs. Fix what the message says and do not work around it.
 - **Shared records.** If `manifest.json` or `Handoff.md` changed in the last 3 minutes, or someone changes them while the tool is writing, it leaves them alone and only keeps the delivered files. Once you know that no other task is writing, add the records with `--register-only`, or use `--force` from the start. Old versions are kept in `archive/`.
 - **Project zip.** List every clip, script and prompt needed to make the picture again in `project_files`. The tool can only prove that the delivered files can be rebuilt from the approved picture, not that the picture itself can be made again. The zip includes `videooper.json` and the tools it needs.
 - To try it out, add `--test empty_folder`. Everything goes there and the real records stay untouched.
