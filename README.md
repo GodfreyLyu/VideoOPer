@@ -14,8 +14,11 @@ Nothing here goes online, uploads anything or calls a paid service. The tools do
 | --- | --- | --- | --- |
 | A clip comes back | `check_clip.py`, clip check | Compares timing, hand position, body size and the movement of the mouth with the source. Finds flashes, freezes, jumps and black edges | Fingers, real contact |
 | A picture or clip with the lead's face comes back | `check_face.py`, face check | Picks frames with speech, turning and a lowered head, puts them beside the reference portrait, scores the similarity and follows the identity over time. With the source it also compares the skin texture | Age, likeness |
+| A film or clip comes back in a new version | `compare_versions.py`, version comparison | Compares two versions frame by frame, lists what changed and where, and checks that protected areas such as hands stayed the same | Whether the changes look good |
+| A film gets a new head, clothes or body | `check_body_follow.py`, body follow check | Follows head, shoulders and chest in the film and in the source, and finds frames where a part does not move with the real body or parts come apart | Whether the motion looks natural |
 | All clips are approved | `match_colors.py`, color match | Solves white balance and brightness per clip against one reference frame | A glance at the board |
 | After the color match | `join_film.py`, seams and joining | Joins clips from one timeline file, smooths seams, places dialogue and can move a line to the mouth, encodes the picture once | Whether seams feel natural |
+| You work on single pictures | `split_video.py`, `export_silent_film.py`, split and silent export | Writes every frame of a video as a picture. Encodes finished pictures as a silent film with exact frame times and checks every frame of the file | Watching at normal speed |
 | The film is approved | `pack_episode.py`, packing | Exports the versions with sound, silent, opening and comparison plus a project zip, verifies and records each one | Listening, playback on a phone |
 
 `create_project.py` creates a new video project with a config file, working rules and prompt templates.

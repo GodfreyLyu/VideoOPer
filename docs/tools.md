@@ -25,7 +25,7 @@ Results go to `review/QC_<clip name>/`, one level above the clip:
 | `sheet.jpg` | One picture with the suspect moments first, hands and face enlarged, next to the source and the face reference |
 | `qc.json` | All numbers. Usually no need to read it |
 
-Every frame is fitted into 720×1280, with black bars where the shape differs, and all pixel numbers refer to that size. No frames are written to disk.
+Every frame is fitted into 720×1280, with black bars where the shape differs, and all pixel numbers refer to that size. No frames are written to disk. The positions of hands, faces and bodies are kept in `tools/.build/people_cache/`, so a second run on the same clip is faster. Delete that folder to free the space.
 
 **Checked automatically:** early or late motion, where both hands land, size of the person, whether the mouth opens and closes as in the source, flashes, freezes, jumps, pops in a small area, black edges, a head leaving the frame, number of hands.
 
@@ -136,21 +136,69 @@ python3 tools/pack_episode.py EP01/Phase5/film_v01/pack.json --by NAME
 - To try it out, add `--test empty_folder`. Everything goes there and the real records stay untouched.
 - The comparison video differs very slightly each time it is encoded. All other videos are identical byte for byte when made again.
 
-## How the code is organized
+## 6. Version comparison: `compare_versions.py`
 
-Every script in `tools/` starts the package that does the work:
+Run it when a clip or film was changed and some areas had to stay as they were, for example a new head on a body whose hands are approved. 150 frames take about 20 seconds.
 
-| Script | Package | Starting point |
-| --- | --- | --- |
-| `check_clip.py` | `clip_check/` | `command_line.py` |
-| `check_face.py` | `face_check/` | `command_line.py` |
-| `match_colors.py` | `color_match/` | `command_line.py` |
-| `join_film.py` | `film_join/` | `command_line.py` |
-| `pack_episode.py` | `episode_pack/` | `command_line.py` |
-| `create_project.py` | none, it is one file | |
+```bash
+python3 tools/compare_versions.py frames_v1 frames_v2 --protect hands=masks/hands --protect guitar=masks/guitar
+python3 tools/compare_versions.py film_v1.mp4 film_v2.mp4 --protect hands=100,600,400,900
+```
 
-- `shared/` holds what several tools need: the default configuration (`project_config.py`), calls to FFmpeg (`ffmpeg.py`), decoding video into pictures with exact frame numbers (`video_decoding.py`), reading and labeling colors (`video_colors.py`), the 720×1280 picture that all measurements use (`measuring_canvas.py`), the opening of the mouth (`mouth_opening.py`), the shift between two curves (`curve_matching.py`), sound, fonts and drawing of the contact sheets.
-- `vision/` locates hands, faces and bodies with Apple's Vision framework. `apple_vision.swift` is compiled into `tools/.build/` on first use. The clip check sends it decoded frames through a pipe (`vision_pipe.py`) and keeps what it found in `tools/.build/people_cache/` (`people_locator.py`), so a second run on the same clip skips that step. The mouth check of `join_film.py` keeps its results there too. A new FFmpeg (another program or another version), macOS version or Vision program starts a fresh entry. Delete the folder to free the space.
-- Each file is named after the one thing it takes care of, such as `film_join/cut_points.py` or `episode_pack/subtitles.py`.
+- A version is a video or a folder of pictures with the frame number in the name, such as `s129.png`. Both versions need the same picture size and the same frames.
+- `--protect` names an area that must not change. It takes one mask picture for all frames, a folder with a numbered mask for each frame, or a box as `x0,y0,x1,y1` in pixels of the film. White in a mask is protected. Without `--protect` the tool only lists what changed.
+- `--frames 129-278` compares only these frames. `--first-frame 129` gives the first frame of a video this number, so that it fits numbered masks or pictures.
 
-Style of the code: short functions whose names say what they do. A function only has a docstring when it calls something outside Python, such as FFmpeg, the Swift compiler or Apple Vision. If a function seems to need a comment, split it or find a better name.
+Results go to `review/VERSIONS_<new name>/`, one level above the new version, or to the folder named with `--out`: `report.md`, `sheet.jpg` and `versions.json`.
+
+**Pictures or videos.** Lossless pictures such as PNG are compared exactly, as 8 bit colors without transparency: one pixel that differs by one level is a change. Encoding changes every pixel a little, so videos and JPEG pictures are compared in blocks of 16 pixels, and small changes can stay hidden. For proof, compare the frames before encoding.
+
+The limit for encoded pictures comes from two versions of one film of 150 frames at 720×1280. Protected areas that were identical before encoding differed by up to 8.0 levels after it. The same areas moved by one pixel differed by 22 or more. Strong compression and fine colorful detail raise the first number. If areas that are surely unchanged are reported, raise `versions.encoded_difference` (see [Configuration](config.md)).
+
+**Not checked:** what a mask leaves out, whether the changes look good, and the sound.
+
+## 7. Split and silent export: `split_video.py`, `export_silent_film.py`
+
+Run it when you need the single pictures of a video, or a silent film from finished pictures. Checking about 800 frames takes about a minute.
+
+```bash
+python3 tools/split_video.py source.mov frames --frames 129-278
+python3 tools/export_silent_film.py pictures film.mp4 --times source.mov
+python3 tools/export_silent_film.py pictures film.mp4 --fps 30 --check
+```
+
+- `split_video.py` writes lossless PNG files named by the frame number in the source, counted from 0, into a new or empty folder, and says whether the frames last equally long. It stops if the picture does not decode cleanly.
+- `export_silent_film.py` takes a folder of numbered pictures of one size, with even sides and no gaps. Give exactly one of `--times SOURCE_VIDEO` (frame n lasts as long as frame n of the source) or `--fps` (30, 60, 24000/1001). `--frames 0-804` uses a part; the film starts at 0.
+- The film is H.264, yuv420p, BT.709, without sound or metadata, preset slow, crf 14. An existing film is never overwritten.
+- Every export is decoded and checked: frame count, start and duration of each frame, size, square pixels, codec, color tags, no sound, and each frame against its picture. A film that fails is not kept. `--check` only checks an existing film.
+
+Results go to `review/EXPORT_<film name>/`, one level above the folder of the film, or to `--out`: `report.md` and `export.json`.
+
+**Limits.** Each frame is compared with its picture as yuv420p can show it, in blocks of 16 pixels, against `versions.encoded_difference` (12). Good films of 720×1280 reached 6.3 to 7.9, and a picture moved by one pixel gave 24 or more. Color detail finer than yuv420p holds is lost in every such film and is not reported. Small differences inside a block and a slight overall shift of brightness or color can stay hidden. This includes a film from another program that was converted with BT.601 and labeled BT.709. Times must match exactly, so a film at a constant 30 fps fails against a source whose times differ by even a microsecond.
+
+## 8. Body follow check: `check_body_follow.py`
+
+Run it when a film has a new head, clothes or body on top of real motion. 150 frames take about 10 seconds.
+
+```bash
+python3 tools/check_body_follow.py source.mov film.mp4 --part shoulder=125,425,185,465 --part chest=270,490,400,545
+python3 tools/check_body_follow.py source.mov film.mp4 --source-at 0,507,720 --frames 129-278 --film-first-frame 129 --part head=340,200,500,390@170,515,520,605 --part chest=170,515,400,600
+```
+
+- Source and film are each a video or a folder of numbered pictures. Frame n of the film is frame n of the source. `--source-first-frame` and `--film-first-frame` number the first frame of a video. Use `--frames` when one is longer. At least 3 frames are needed.
+- `--part` names a part and its box as `left,top,right,bottom` in pixels of the film. If the source does not show the part, add an area it does show after an `@`. The tool then predicts the part from the shift and turn of that area. Choose a large area with texture.
+- Keep the box inside the body, without background, hands or guitar. A box that includes background follows the background and hides a gap. "Source moves up to" then shows an unexpectedly small number.
+- `--source-at left,top,width` says where the source sits in the film. By default it fills the film. Write a negative left edge as `--source-at=-200,0,1120`.
+- `--reference` is the frame in which the boxes fit, the middle one by default. Choose a calm frame with a usual pose, not the first or last one.
+
+Results go to `review/FOLLOW_<film name>/`, one level above the folder of the film, or to `--out`: `report.md`, `sheet.jpg` and `follow.json`. The sheet shows the worst frames and a usual one. Green is the usual place of a part against the source, red is where the film shows it.
+
+**Reading the result.** Distances are counted from the usual place of a part against the source, its median over all frames. "Does not follow the body" compares a part with the source. "Comes apart" compares two parts with each other. A gap is lasting, and printed in bold, when 3 measured frames in a row or more than 3% of the measured frames are over the limit. Other frames over the limit are listed, because they can be measuring noise. Frames that could not be measured are listed and never count as good.
+
+Two frames on opposite sides of the usual place can lie up to twice the limit apart without being named, for example in a slow, steady drift.
+
+If a part is wrong in most frames, its wrong place becomes the usual one and the tool names the correct frames instead. Compare the usual frame on the sheet with the source to see which side is right.
+
+**How far to trust it.** The limits come from two films at 720 wide, each in a bad and a corrected version, measured with six reference frames each. Both bad versions were flagged every time. The corrected versions were flagged too, in 9 of 12 and 3 of 6 runs, mostly for a chest 8 to 12 px off or with a reference at the start or end of the film. Head and collar were clearest: 43 to 48 px against 7 to 19, and 21 to 26 against 8 to 13. So a flag means "look here", not "make the film again". When in doubt, run it again with another reference frame and trust the frames that both runs name.
+
+**Not seen:** whether the motion looks natural. Turning and leaning shift parts of a real body differently, so a small distance is normal. Smooth cloth gives few points to follow. Motion toward the camera hardly shows.

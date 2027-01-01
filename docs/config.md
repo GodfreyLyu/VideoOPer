@@ -65,6 +65,19 @@ If the camera or the set changes, write other values under `color_match` in the 
 | `lips_match` | `0.5` | Below this correlation the mouth moves differently from the source |
 | `lips_lag_s` | `0.10` | A mouth that opens and closes earlier or later than in the source by more seconds than this is suspect |
 
+## Version comparison: `versions`
+
+| Item | Default | Meaning |
+| --- | --- | --- |
+| `encoded_difference` | `12` | For videos and JPEG pictures: a block of 16 pixels counts as changed when it differs by more than this many levels on average. Lossless pictures always have to be identical. `export_silent_film.py` uses the same limit for every frame against its picture |
+
+## Body follow check: `follow`
+
+| Item | Default | Meaning |
+| --- | --- | --- |
+| `distance_px` | `7` | Largest distance in pixels between a part of the body and the source, for a film 720 wide. It grows with the width of the film |
+| `predicted_px` | `20` | The same for parts predicted from another area of the source, and for pairs with such a part |
+
 ## Moving a line to the mouth: `lips`
 
 Used by `join_film.py` for lines with `follow_mouth`. The opening of the mouth is compared with the loudness of the voice between 0.8 and 3.5 kHz in windows of 3 to 8 seconds that overlap by half, and over the whole line. The line is only moved when all of these hold, otherwise it stays in place and the report asks you to watch it.
