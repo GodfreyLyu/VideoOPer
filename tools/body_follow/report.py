@@ -1,10 +1,27 @@
 import numpy as np
 
-from body_follow.gap import LARGEST_SHARE_OF_STRAY_FRAMES, LASTING_FRAMES
+from body_follow.finding import (
+    CLEAR,
+    CLEAR_FRAMES,
+    CLEAR_MISMATCH,
+    JOINED_FRAMES,
+    NOT_MEASURED,
+    PASSES,
+    UNCLEAR,
+    choose_verdict,
+)
+from body_follow.frame_choice import choose_usual_frame
+from body_follow.reference_tracking import MOST_REFERENCES
 from shared.frame_numbers import describe_numbers
 from shared.missing_values import missing_values_allowed
 from shared.wording import counted
 
+NEXT_STEP = {
+    CLEAR_MISMATCH: "Look at the frames below on the sheet and in the film. Correct the film where it is wrong, or say "
+    "why it may stay.",
+    UNCLEAR: "Look at the frames below on the sheet and in the film, and decide by eye whether they pass.",
+    PASSES: "Watch the film once at normal speed. Nothing has to be corrected for this check.",
+}
 NOT_CHECKED = (
     "Not checked: whether the motion looks natural. Turning and leaning move parts of a real body differently, so a "
     "small distance is normal. Smooth cloth gives few points to follow, and motion toward the camera hardly shows. "
@@ -12,43 +29,60 @@ NOT_CHECKED = (
 )
 
 
-def names_of(gaps):
-    return ", ".join(gap.name for gap in gaps)
+def list_names(findings):
+    return ", ".join(dict.fromkeys(found.name for found in findings))
 
 
-def describe_problems(follow):
-    return [
-        f"**{problem}: {names_of(lasting)}. Look here first.**"
-        for problem, gaps in (("Does not follow the body", follow.parts), ("Comes apart", follow.pairs))
-        if (lasting := [gap for gap in gaps if gap.is_lasting])
-    ]
+def describe_verdict(findings):
+    verdict = choose_verdict(findings)
+    if verdict == CLEAR_MISMATCH:
+        return f"Clear mismatch: {list_names(found for found in findings if found.kind == CLEAR)}"
+    if verdict == UNCLEAR:
+        return f"Unclear: {list_names(findings)}"
+    return "Passes: every part follows the source body"
 
 
-def describe_hardly_measured(follow):
-    hardly_measured = [gap for gap in follow.parts if gap.is_hardly_measured]
-    if not hardly_measured:
-        return []
-    return [
-        f"**Hardly measured, so nothing is proven: {names_of(hardly_measured)}. Check by eye or choose a new box.**"
-    ]
+def describe_next_step(follow, findings):
+    next_step = NEXT_STEP[choose_verdict(findings)]
+    if all(found.kind == NOT_MEASURED for found in findings):
+        return f"Next: {next_step}"
+    usual_frame = follow.numbers[choose_usual_frame(follow)]
+    return (
+        f"Next: First compare frame {usual_frame}, the usual one, with the source on the sheet. When most of the checked "
+        "frames are wrong, their place counts as the usual one and the frames below may be the good ones, so check the "
+        f"whole film and not an excerpt. {next_step}"
+    )
 
 
-def describe_frames_without_problem(follow, unmeasured):
-    frames = counted(len(follow.numbers), "frame")
-    over_limit = {number for gap in follow.gaps for number in gap.frames_over_limit}
-    if over_limit:
-        numbers = describe_numbers(over_limit)
-        return f"**No lasting gap, but over the limit in {len(over_limit)} of {frames}: {numbers}. Look there.**"
-    if unmeasured:
-        return "**Every part follows the body where it was measured.**"
-    return f"**Every part follows the body in all {frames}.**"
+def describe_direction(found):
+    across = f"{abs(found.right):.0f} px {'right' if found.right > 0 else 'left'}"
+    along = f"{abs(found.down):.0f} px {'down' if found.down > 0 else 'up'}"
+    shown = [text for text, amount in ((across, found.right), (along, found.down)) if round(abs(amount)) > 0]
+    return " and ".join(shown)
 
 
-def headline(follow):
-    unmeasured = {number for gap in follow.parts for number in gap.unmeasured_frames}
-    problems = [*describe_problems(follow), *describe_hardly_measured(follow)]
-    lines = problems or [describe_frames_without_problem(follow, unmeasured)]
-    return [*lines, f"Not every part was measured in {describe_numbers(unmeasured)}."] if unmeasured else lines
+def describe_frames(found, seconds=None):
+    frames = describe_numbers(range(found.first_frame, found.last_frame + 1))
+    text = f"{'frame' if found.first_frame == found.last_frame else 'frames'} {frames}"
+    if not seconds:
+        return text
+    return f"{text}, {seconds[found.first_frame]:.1f} to {seconds[found.last_frame]:.1f} s of the film"
+
+
+def describe_finding(found, seconds):
+    place = f"**{found.kind.capitalize()}: {found.name}, {describe_frames(found, seconds)}.**"
+    if found.kind == NOT_MEASURED:
+        return f"{place} Not every frame could be followed here, so nothing is proven."
+    return (
+        f"{place} In frame {found.worst_frame} the {found.part} is {describe_direction(found)} from its usual "
+        f"place against the {found.against}: {found.distance:.1f} px, give or take {found.uncertainty:.1f}, limit "
+        f"{found.limit:g}. Over the limit in {counted(found.frames_over_limit, 'frame')}."
+    )
+
+
+def describe_findings(findings, seconds):
+    lines = [f"{place}. {describe_finding(found, seconds)}" for place, found in enumerate(findings, 1)]
+    return [*lines, ""] if lines else []
 
 
 def describe_largest(gap):
@@ -57,11 +91,7 @@ def describe_largest(gap):
 
 def gap_cells(gap):
     usual = "" if gap.is_never_measured else f"{gap.usual:.1f} px"
-    over_limit, unmeasured = [
-        describe_numbers(numbers) or "none" for numbers in (gap.frames_over_limit, gap.unmeasured_frames)
-    ]
-    over_limit = f"**{over_limit}**" if gap.is_lasting else over_limit
-    return [describe_largest(gap), usual, f"{gap.limit:g} px", over_limit, unmeasured]
+    return [gap.name, describe_largest(gap), usual, f"{gap.limit:g} px"]
 
 
 def table_row(cells):
@@ -78,21 +108,25 @@ def describe_source_motion(motion):
     return f"{largest:.1f} px" if np.isfinite(largest) else "not measured"
 
 
-GAP_HEADERS = ["Largest distance", "Usual", "Limit", "Frames over the limit", "Not measured"]
+GAP_HEADERS = ["Largest distance", "Usual", "Limit"]
 
 
 def part_table(follow):
     rows = [
-        [gap.name, describe_source_motion(motion), *gap_cells(gap)]
-        for gap, motion in zip(follow.parts, follow.motions, strict=True)
+        [
+            *gap_cells(motion.gap),
+            describe_source_motion(motion),
+            describe_numbers(motion.gap.unmeasured_frames) or "none",
+        ]
+        for motion in follow.motions
     ]
-    return table(["Part against the source", "Source moves up to", *GAP_HEADERS], rows)
+    return table(["Part against the source", *GAP_HEADERS, "Source moves up to", "Frames not measured"], rows)
 
 
 def pair_table(follow):
     if not follow.pairs:
         return []
-    return table(["Parts against each other", *GAP_HEADERS], [[gap.name, *gap_cells(gap)] for gap in follow.pairs])
+    return table(["Parts against each other", *GAP_HEADERS], map(gap_cells, follow.pairs))
 
 
 def describe_predicted_parts(follow):
@@ -102,21 +136,27 @@ def describe_predicted_parts(follow):
     return [f"- Predicted from another area of the source, so less certain and with a wider limit: {', '.join(names)}"]
 
 
-def report_lines(source_name, film_name, follow, reference, sheet_frames):
+def report_lines(source_name, film_name, follow, findings, reference, sheet_frames, seconds):
     return [
-        f"# Body follow check: {film_name} against {source_name}",
+        f"# {describe_verdict(findings)}",
         "",
-        *headline(follow),
+        describe_next_step(follow, findings),
+        "",
+        *describe_findings(findings, seconds),
+        f"Checked: {film_name} against {source_name}, frames {follow.numbers[0]} to {follow.numbers[-1]}. "
+        f"[sheet.jpg](sheet.jpg) shows frames {', '.join(map(str, sheet_frames))}. All numbers are in `follow.json`.",
         "",
         *part_table(follow),
         *pair_table(follow),
-        f"[sheet.jpg](sheet.jpg) shows the worst frames and a usual one: {', '.join(map(str, sheet_frames))}. "
-        "All numbers are in `follow.json`.",
-        "",
-        f"- The boxes fit in frame {reference}. Distances are pixels of the film, counted from the usual place of a part "
-        "against the source, its median over all frames, so two frames can lie up to twice the limit apart unnoticed",
-        f"- Bold frames are a lasting gap: {LASTING_FRAMES} measured frames in a row over the limit, or more than "
-        f"{LARGEST_SHARE_OF_STRAY_FRAMES:.0%} of the measured frames",
+        f"- The boxes fit in frame {reference}. Every part is followed from up to {MOST_REFERENCES} frames spread over "
+        "the film. The distance is the middle of what they say, the uncertainty how far the most different one is off",
+        "- Distances are pixels of the film, counted from the usual place of a part against the source, its median over "
+        "all frames, so two frames can lie up to twice the limit apart unnoticed",
+        f"- Clear: over the limit by more than the uncertainty in at least {CLEAR_FRAMES} frames. Everything else over "
+        f"the limit is unclear. Frames over the limit with at most {JOINED_FRAMES} others between them are one finding",
+        "- Two parts are named against each other only in frames where neither is over its own limit",
+        "- Not measured: most of these frames lost the part, or the uncertainty is larger than the limit and the part is "
+        "not clearly over it",
         *describe_predicted_parts(follow),
         "",
         NOT_CHECKED,

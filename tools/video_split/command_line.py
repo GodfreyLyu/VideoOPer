@@ -3,6 +3,7 @@ from pathlib import Path
 
 from shared.errors import Stop
 from shared.ffmpeg import decode_and_count_frames, probe_media, read_frame_ticks
+from shared.files import require_free_folder
 from shared.frame_numbers import parse_frame_range
 from shared.project_config import path_in_project
 from video_split.frame_lengths import describe_frame_lengths
@@ -29,11 +30,6 @@ def require_clean_decoding(path):
         raise Stop(
             f"the picture of {path.name} does not decode cleanly, so pictures would be missing or damaged. Use an undamaged copy"
         )
-
-
-def require_free_folder(folder):
-    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
-        raise Stop(f"{folder} exists and is not an empty folder. Give a new folder")
 
 
 def choose_frames(wanted, frame_count):

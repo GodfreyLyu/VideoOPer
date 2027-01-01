@@ -14,7 +14,7 @@ NOT_FOUND = np.full((2, 3), np.nan)
 
 
 def find_points(picture, box):
-    left, top, right, bottom = map(round, box)
+    left, top, right, bottom = [max(0, round(edge)) for edge in box]
     area = np.zeros_like(picture)
     area[top:bottom, left:right] = 255
     points = cv2.goodFeaturesToTrack(picture, MOST_POINTS, CORNER_QUALITY, POINT_DISTANCE, mask=area)
@@ -56,17 +56,25 @@ class PartTracker:
         self.least_points = max(LEAST_POINTS, LEAST_SHARE_OF_POINTS * len(self.points))
         self.last_motion = STANDING_STILL
 
-    def motion_since(self, earlier_picture, earlier_points, picture):
-        expected = carry(self.last_motion, self.points)
+    @property
+    def has_points(self):
+        return len(self.points) >= self.least_points
+
+    def motion_since(self, earlier_picture, earlier_points, picture, expected_motion):
+        expected = carry(expected_motion, self.points)
         moved, followed = follow_points(earlier_picture, picture, earlier_points, expected)
         return fit_motion(self.points[followed], moved[followed], self.least_points)
 
-    def follow(self, picture):
-        if len(self.points) < self.least_points:
+    def find_near(self, picture, expected_motion):
+        if not (self.has_points and is_found(expected_motion)):
             return NOT_FOUND
-        motion = self.motion_since(self.reference, self.points, picture)
-        if not is_found(motion):
-            motion = self.motion_since(self.last_picture, carry(self.last_motion, self.points), picture)
+        return self.motion_since(self.reference, self.points, picture, expected_motion)
+
+    def follow(self, picture):
+        motion = self.find_near(picture, self.last_motion)
+        if self.has_points and not is_found(motion):
+            last_points = carry(self.last_motion, self.points)
+            motion = self.motion_since(self.last_picture, last_points, picture, self.last_motion)
         if is_found(motion):
             self.last_picture, self.last_motion = picture, motion
         return motion

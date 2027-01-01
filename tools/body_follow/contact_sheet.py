@@ -14,7 +14,7 @@ SOURCE_COLOR = (70, 220, 130)
 FILM_COLOR = (255, 70, 60)
 LEGEND = (
     (REFERENCE_COLOR, "gray: place in the reference frame"),
-    (SOURCE_COLOR, "green: usual place against the source"),
+    (SOURCE_COLOR, "green: usual place against the source body"),
     (FILM_COLOR, "red: where the film shows it"),
 )
 
@@ -82,8 +82,8 @@ def draw_caption(draw, left, follow, position):
     draw_fitted_text(draw, (left + 4, LEGEND_HEIGHT + 22), text, 2 * PICTURE_WIDTH - 8, 16, color)
 
 
-def write_contact_sheet(path, source, film, follow):
-    positions = choose_sheet_frames(follow)
+def write_contact_sheet(path, source, film, follow, findings):
+    positions = choose_sheet_frames(follow, findings)
     film_view = FilmView(film.area)
     frame_width = 2 * PICTURE_WIDTH + GAP
     top = LEGEND_HEIGHT + CAPTION_HEIGHT

@@ -21,7 +21,7 @@ class PlacedPictures:
         self.pictures = pictures
         self.corner = np.array([place.left, place.top], float)
         self.pixel_size = film_width / MEASURING_WIDTH
-        height = size[1] * place.width / size[0]
+        height = place.height_for(size)
         self.area = Box(place.left, place.top, place.left + place.width, place.top + height)
         self.measuring_size = (round(place.width / self.pixel_size), round(height / self.pixel_size))
 
@@ -48,3 +48,7 @@ class PlacedPictures:
     def motion_in_film(self, motion):
         turn, shift = motion[:, :2], motion[:, 2]
         return np.column_stack([turn, shift * self.pixel_size + self.corner - turn @ self.corner])
+
+    def motion_to_measure(self, motion):
+        turn, shift = motion[:, :2], motion[:, 2]
+        return np.column_stack([turn, (shift - self.corner + turn @ self.corner) / self.pixel_size])

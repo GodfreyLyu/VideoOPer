@@ -20,6 +20,7 @@ class FrameTicks(NamedTuple):
     time_base: Fraction
     times: list
     durations: list
+    size: tuple = None
 
     def shown_for(self, frame):
         if frame + 1 == len(self.times):
@@ -156,6 +157,11 @@ def read_frame_durations(messages, frame_count):
     return durations if len(durations) == frame_count else [None] * frame_count
 
 
+def read_delivered_size(messages):
+    found = re.search(r" s:(\d+)x(\d+) ", messages)
+    return (int(found[1]), int(found[2])) if found else None
+
+
 def read_frame_ticks(path):
     """Lets FFmpeg decode the picture and report the time of every frame it delivers, in that order."""
     report = ("-map", "0:v:0", "-fps_mode", "passthrough", "-vf", "showinfo=checksum=0", "-f", "null", "-")
@@ -165,11 +171,22 @@ def read_frame_ticks(path):
     if process.returncode or not time_base:
         raise Stop("FFmpeg failed: " + messages[-600:])
     times = [read_ticks(text) for text in re.findall(r" pts:\s*(\S+)", messages)]
-    return FrameTicks(Fraction(time_base[1]), times, read_frame_durations(messages, len(times)))
+    durations = read_frame_durations(messages, len(times))
+    return FrameTicks(Fraction(time_base[1]), times, durations, read_delivered_size(messages))
+
+
+@cache
+def ticks_of_version(version):
+    return read_frame_ticks(version[0])
+
+
+def delivered_picture_size(path):
+    """Asks FFmpeg for the size of the pictures it delivers, turned as the rotation flag of a phone video says."""
+    return ticks_of_version(file_version(path)).size
 
 
 def decode_frame_times(path):
-    ticks = read_frame_ticks(path)
+    ticks = ticks_of_version(file_version(path))
     return [read_frame_time(time, float(ticks.time_base)) for time in ticks.times]
 
 

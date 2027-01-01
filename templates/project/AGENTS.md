@@ -27,7 +27,9 @@ The tools are in `{{TOOLS}}`. They all run on this computer, cost nothing and up
 | A clip comes back | `python3 {{TOOLS}}/check_clip.py new.mp4 original.mov --from START --to END` |
 | A portrait, start frame or clip with the lead's face comes back | `python3 {{TOOLS}}/check_face.py new.mp4`, or an image |
 | A clip or film comes back in a new version | `python3 {{TOOLS}}/compare_versions.py old.mp4 new.mp4 --protect hands=masks/hands` |
-| A film gets a new head, clothes or body | `python3 {{TOOLS}}/check_body_follow.py original.mov new.mp4 --part chest=LEFT,TOP,RIGHT,BOTTOM` |
+| A film gets a new head, clothes or body | `python3 {{TOOLS}}/check_body_follow.py original.mov new.mp4 --part chest=LEFT,TOP,RIGHT,BOTTOM`. Clear mismatch: tell the user the part, the frames and the distance, and do not deliver the film without their decision. Unclear: look at the named frames on `sheet.jpg` and say what you see |
+| A person has to be cut out | `python3 {{TOOLS}}/draft_matte.py original.mov masks/person`, a first draft to repair by hand |
+| The masks of a person are repaired | `python3 {{TOOLS}}/check_outline.py masks/person --film frames` |
 | Single frames have to be edited | `python3 {{TOOLS}}/split_video.py original.mov frames` |
 | Finished pictures become a silent film | `python3 {{TOOLS}}/export_silent_film.py pictures film.mp4 --times original.mov` |
 | All clips are approved | `python3 {{TOOLS}}/match_colors.py film.json` |

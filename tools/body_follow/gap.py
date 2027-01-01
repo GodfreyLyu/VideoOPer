@@ -3,62 +3,45 @@ from functools import cached_property
 
 import numpy as np
 
-LASTING_FRAMES = 3
-LARGEST_SHARE_OF_STRAY_FRAMES = 0.03
-LEAST_MEASURED_SHARE = 0.5
-
-
-def find_longest_run(flags):
-    longest, length, end = 0, 0, 0
-    for position, flag in enumerate(flags):
-        length = length + 1 if flag else 0
-        if length > longest:
-            longest, end = length, position + 1
-    return range(end - longest, end)
+SOURCE_BODY = "source body"
 
 
 @dataclass(frozen=True)
 class Gap:
-    name: str
+    part: str
+    against: str
     numbers: list
-    distances: np.ndarray
+    deviations: np.ndarray
+    uncertainty: np.ndarray
     limit: float
+
+    @property
+    def name(self):
+        return self.part if self.against == SOURCE_BODY else f"{self.part} and {self.against}"
+
+    @cached_property
+    def distances(self):
+        return np.linalg.norm(self.deviations, axis=1)
 
     @cached_property
     def is_measured(self):
         return np.isfinite(self.distances)
 
-    @cached_property
+    @property
     def is_over_limit(self):
         return self.distances > self.limit
 
-    def frames_where(self, flags):
-        return [self.numbers[position] for position in np.flatnonzero(flags)]
+    @property
+    def is_clearly_over_limit(self):
+        return self.distances - self.uncertainty > self.limit
 
     @property
     def unmeasured_frames(self):
-        return self.frames_where(~self.is_measured)
-
-    @property
-    def frames_over_limit(self):
-        return self.frames_where(self.is_over_limit)
+        return [self.numbers[position] for position in np.flatnonzero(~self.is_measured)]
 
     @property
     def is_never_measured(self):
         return not self.is_measured.any()
-
-    @property
-    def is_hardly_measured(self):
-        return self.is_measured.mean() < LEAST_MEASURED_SHARE
-
-    @property
-    def most_stray_frames(self):
-        return max(LASTING_FRAMES - 1, LARGEST_SHARE_OF_STRAY_FRAMES * self.is_measured.sum())
-
-    @property
-    def is_lasting(self):
-        over_limit = self.is_over_limit[self.is_measured]
-        return len(find_longest_run(over_limit)) >= LASTING_FRAMES or over_limit.sum() > self.most_stray_frames
 
     @property
     def largest(self):

@@ -1,6 +1,7 @@
 from shared.errors import Stop
 from shared.frame_numbers import require_numbers
 from shared.numbered_pictures import PictureFolder
+from shared.picture_size import describe_size, picture_size
 
 
 def open_film_pictures(folder):
@@ -16,20 +17,8 @@ def film_frame_numbers(pictures, wanted):
     return list(wanted)
 
 
-def picture_size(picture):
-    return picture.shape[1], picture.shape[0]
-
-
 def film_size(pictures, number):
-    width, height = picture_size(next(pictures.pictures([number])))
-    if width % 2 or height % 2:
-        raise Stop(f"both sides of the pictures must be even for H.264, not {width}x{height}")
-    return width, height
-
-
-def pictures_of_one_size(pictures, numbers, size):
-    for number, picture in zip(numbers, pictures.pictures(numbers), strict=True):
-        if picture_size(picture) != size:
-            width, height = picture_size(picture)
-            raise Stop(f"picture {number} is {width}x{height}, the first one is {size[0]}x{size[1]}")
-        yield picture
+    size = picture_size(next(pictures.pictures([number])))
+    if size[0] % 2 or size[1] % 2:
+        raise Stop(f"both sides of the pictures must be even for H.264, not {describe_size(size)}")
+    return size

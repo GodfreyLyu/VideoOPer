@@ -78,6 +78,14 @@ If the camera or the set changes, write other values under `color_match` in the 
 | `distance_px` | `7` | Largest distance in pixels between a part of the body and the source, for a film 720 wide. It grows with the width of the film |
 | `predicted_px` | `20` | The same for parts predicted from another area of the source, and for pairs with such a part |
 
+## Outline check: `outline`
+
+| Item | Default | Meaning |
+| --- | --- | --- |
+| `area_px` | `45` | Smallest place that is reported, in pixels of a film 720 wide. It grows with the width of the film |
+| `change` | `110` | A pixel of the mask counts when it differs from the frames before and after by more than this many of 255 levels |
+| `motion` | `0.7` | A place of a single frame may be motion when the outline around it changes by more than this share of its size. Lower values report fewer places as faults |
+
 ## Moving a line to the mouth: `lips`
 
 Used by `join_film.py` for lines with `follow_mouth`. The opening of the mouth is compared with the loudness of the voice between 0.8 and 3.5 kHz in windows of 3 to 8 seconds that overlap by half, and over the whole line. The line is only moved when all of these hold, otherwise it stays in place and the report asks you to watch it.

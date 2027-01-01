@@ -7,9 +7,9 @@ import numpy as np
 
 from shared.ffmpeg import probe_media
 from shared.picture_difference import pixel_difference
+from shared.picture_size import pictures_of_one_size
 from shared.video_colors import to_rgb
 from shared.video_decoding import decode_pictures
-from silent_export.film_pictures import pictures_of_one_size
 from silent_export.lossless_reference import write_reference
 
 LEAST_MOVED_PIXELS = 64

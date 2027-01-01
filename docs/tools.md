@@ -143,10 +143,12 @@ Run it when a clip or film was changed and some areas had to stay as they were, 
 ```bash
 python3 tools/compare_versions.py frames_v1 frames_v2 --protect hands=masks/hands --protect guitar=masks/guitar
 python3 tools/compare_versions.py film_v1.mp4 film_v2.mp4 --protect hands=100,600,400,900
+python3 tools/compare_versions.py source_frames film_frames --old-at 0,280,720 --protect person=masks/person
 ```
 
-- A version is a video or a folder of pictures with the frame number in the name, such as `s129.png`. Both versions need the same picture size and the same frames.
+- A version is a video or a folder of pictures with the frame number in the name, such as `s129.png`. Both versions need the same frames, and the same picture size unless `--old-at` is given.
 - `--protect` names an area that must not change. It takes one mask picture for all frames, a folder with a numbered mask for each frame, or a box as `x0,y0,x1,y1` in pixels of the film. White in a mask is protected. Without `--protect` the tool only lists what changed.
+- `--old-at left,top,width` says where the old picture sits in the new one, in pixels of the new one, for a source that was moved or scaled inside a film. Write a negative left edge as `--old-at=-40,280,720`. Masks and boxes are in pixels of the new picture.
 - `--frames 129-278` compares only these frames. `--first-frame 129` gives the first frame of a video this number, so that it fits numbered masks or pictures.
 
 Results go to `review/VERSIONS_<new name>/`, one level above the new version, or to the folder named with `--out`: `report.md`, `sheet.jpg` and `versions.json`.
@@ -154,6 +156,10 @@ Results go to `review/VERSIONS_<new name>/`, one level above the new version, or
 **Pictures or videos.** Lossless pictures such as PNG are compared exactly, as 8 bit colors without transparency: one pixel that differs by one level is a change. Encoding changes every pixel a little, so videos and JPEG pictures are compared in blocks of 16 pixels, and small changes can stay hidden. For proof, compare the frames before encoding.
 
 The limit for encoded pictures comes from two versions of one film of 150 frames at 720×1280. Protected areas that were identical before encoding differed by up to 8.0 levels after it. The same areas moved by one pixel differed by 22 or more. Strong compression and fine colorful detail raise the first number. If areas that are surely unchanged are reported, raise `versions.encoded_difference` (see [Configuration](config.md)).
+
+**Moved or scaled pictures.** Only what the old picture covers is compared, and the sheet stripes the rest. If part of a protected area is not covered, the report names the area and the frames and does not call it unchanged. A move without scaling keeps lossless pictures exact. Scaling changes every pixel, so scaled pictures are compared like encoded ones.
+
+On two films made smaller, scaling alone stayed at 11 levels or less. A shift of half a pixel gave 17 or more, one pixel 34 or more, and a quarter of a pixel was not found. Enlarging hides more: at twice the size, half a pixel gave only 10 to 12 and can pass, one pixel 20 or more. In H.264 copies compression added the most: crf 18 reached 11.6 and crf 23 reached 16, above the limit of 12. Left, top and width are whole pixels, so a film that places the source between pixels may be reported. So may a film that rounds the height of the source, such as 404 or 406 instead of 405. A color grade is a change, 25 levels on one film, so compare with a graded copy of the source.
 
 **Not checked:** what a mask leaves out, whether the changes look good, and the sound.
 
@@ -178,27 +184,77 @@ Results go to `review/EXPORT_<film name>/`, one level above the folder of the fi
 
 ## 8. Body follow check: `check_body_follow.py`
 
-Run it when a film has a new head, clothes or body on top of real motion. 150 frames take about 10 seconds.
+Run it when a film has a new head, clothes or body on top of real motion. 150 frames take about 10 seconds, 860 frames a little over a minute.
 
 ```bash
 python3 tools/check_body_follow.py source.mov film.mp4 --part shoulder=125,425,185,465 --part chest=270,490,400,545
 python3 tools/check_body_follow.py source.mov film.mp4 --source-at 0,507,720 --frames 129-278 --film-first-frame 129 --part head=340,200,500,390@170,515,520,605 --part chest=170,515,400,600
 ```
 
-- Source and film are each a video or a folder of numbered pictures. Frame n of the film is frame n of the source. `--source-first-frame` and `--film-first-frame` number the first frame of a video. Use `--frames` when one is longer. At least 3 frames are needed.
+- Source and film are each a video or a folder of numbered pictures. Frame n of the film is frame n of the source. `--source-first-frame` and `--film-first-frame` number the first frame of a video. Use `--frames` when one is longer. At least 5 frames are needed.
 - `--part` names a part and its box as `left,top,right,bottom` in pixels of the film. If the source does not show the part, add an area it does show after an `@`. The tool then predicts the part from the shift and turn of that area. Choose a large area with texture.
 - Keep the box inside the body, without background, hands or guitar. A box that includes background follows the background and hides a gap. "Source moves up to" then shows an unexpectedly small number.
 - `--source-at left,top,width` says where the source sits in the film. By default it fills the film. Write a negative left edge as `--source-at=-200,0,1120`.
-- `--reference` is the frame in which the boxes fit, the middle one by default. Choose a calm frame with a usual pose, not the first or last one.
+- `--reference` is the frame in which the boxes fit, the middle one by default. The tool carries the boxes from there to 5 frames spread over the film and follows the parts from each of them.
 
-Results go to `review/FOLLOW_<film name>/`, one level above the folder of the film, or to `--out`: `report.md`, `sheet.jpg` and `follow.json`. The sheet shows the worst frames and a usual one. Green is the usual place of a part against the source, red is where the film shows it.
+Results go to `review/FOLLOW_<film name>/`, one level above the folder of the film, or to `--out`: `report.md`, `sheet.jpg` and `follow.json`. The sheet shows the worst frames and a usual one. Green is the usual place of a part against the source body, red is where the film shows it.
 
-**Reading the result.** Distances are counted from the usual place of a part against the source, its median over all frames. "Does not follow the body" compares a part with the source. "Comes apart" compares two parts with each other. A gap is lasting, and printed in bold, when 3 measured frames in a row or more than 3% of the measured frames are over the limit. Other frames over the limit are listed, because they can be measuring noise. Frames that could not be measured are listed and never count as good.
+**Reading the result.** The first line is the verdict, also `verdict` in `follow.json`:
 
-Two frames on opposite sides of the usual place can lie up to twice the limit apart without being named, for example in a slow, steady drift.
+- **Clear mismatch:** a part is over the limit by more than the measurement is uncertain, in at least 5 frames. The tool ends with exit code 1. Look at the named frames, then correct the film there or say why it may stay.
+- **Unclear:** over the limit, but short or within the uncertainty, or even one frame could not be measured. Look at the named frames and decide by eye.
+- **Passes:** nothing over the limit and every frame measured. Watch the film once at normal speed.
 
-If a part is wrong in most frames, its wrong place becomes the usual one and the tool names the correct frames instead. Compare the usual frame on the sheet with the source to see which side is right.
+Wrong input also ends with exit code 1, but then there is no report.
 
-**How far to trust it.** The limits come from two films at 720 wide, each in a bad and a corrected version, measured with six reference frames each. Both bad versions were flagged every time. The corrected versions were flagged too, in 9 of 12 and 3 of 6 runs, mostly for a chest 8 to 12 px off or with a reference at the start or end of the film. Head and collar were clearest: 43 to 48 px against 7 to 19, and 21 to 26 against 8 to 13. So a flag means "look here", not "make the film again". When in doubt, run it again with another reference frame and trust the frames that both runs name.
+Then comes one line per finding, worst first: the part, the frames, the largest distance with its frame and direction, the uncertainty and the limit. "35 px right" means the film shows the part 35 px to the right of its usual place against the source body. Two parts are named together when they come apart in frames where neither is over its own limit. `findings` in `follow.json` holds the same.
+
+Distances are counted from the usual place of a part against the source, its median over all frames. Two frames on opposite sides of it can lie up to twice the limit apart without being named, for example in a slow, steady drift. An offset that is the same in the whole film is not seen.
+
+If a part is wrong in most frames, its wrong place becomes the usual one and the tool names the correct frames instead. This happens easily with an excerpt, so check the whole film and compare the usual frame on the sheet with the source.
+
+**How far to trust it.** Tested on five films at 720 wide, each with 13 combinations of reference frame and box position. Two films with faults of 23 to 46 px were a clear mismatch every time. A drift of about 9 px over the first 10 frames was always found, as clear in 10 of 13 runs. Of two corrected films one was never a clear mismatch. The other was in 1 of 13 runs, for a chest that really lies about 8 to 11 px off. A corrected film is often "unclear", because of small boxes or because a single frame could not be measured, so choose large boxes inside the body.
 
 **Not seen:** whether the motion looks natural. Turning and leaning shift parts of a real body differently, so a small distance is normal. Smooth cloth gives few points to follow. Motion toward the camera hardly shows.
+
+## 9. Outline check: `check_outline.py`
+
+Run it when a person was cut out of a film, before the masks are used. 500 masks take about 6 seconds, or up to 25 with the film.
+
+```bash
+python3 tools/check_outline.py masks/person
+python3 tools/check_outline.py masks/person --film frames --frames 0-495
+```
+
+- `masks/person` is a folder of pictures with the frame number in the name, all of one size. White is the person, soft edges are fine. Color pictures and cut-outs with transparency are refused. At least 3 frames in a row are needed.
+- `--film` takes the pictures the masks were made from, a video or a folder, in the same position as the masks. Do not give the finished film with a new background. The sheet then shows the film too, and a change of the mask where the picture stands still always counts as a fault. Use it whenever you can.
+- `--frames 129-278` checks only these frames, and every one of them needs a mask. `--film-first-frame` numbers the first frame of a film video.
+
+Results go to `review/OUTLINE_<mask folder name>/`, one level above the folder that holds the masks, or to `--out`: `report.md`, `outline.json` and, when something was found, `sheet.jpg`.
+
+**Reading the result.** "Missing" is a notch, a hole or a lost finger. "Extra" is a rag or a patch of background. The table lists the 20 most visible places, by size and strength. The sheet shows the 8 worst before, during and after. Places where the outline moves anyway are counted separately as "fast motion or a fault". Look at them too when the masks are still rough.
+
+**How far to trust it.** In the finished masks of a calm film 34 of 35 places were real faults. In a film of fast guitar playing only 2 of 20 were, the others were fingers. Of faults added on purpose, nearly all holes and patches from 8 px across were found. Notches at a calm edge were found in 83 to 100% from 14 px wide, at a moving edge in 66 to 96% at 20 px. Rags at a moving edge were found in 50 to 83%. Notches under 12 px are mostly missed. Sizes are for a film 720 wide and grow with the width.
+
+**Not seen:** faults that last longer than two frames, an outline that is steadily wrong, places thinner than about 3 pixels, soft edges that flicker only a little, and the first and last frame, also beside a gap in the numbers. Right next to those, only faults of a single frame are found.
+
+## 10. Matte draft: `draft_matte.py`
+
+Run it when a background or clothes will be replaced and you need a mask of the person. It gives a first draft to repair by hand. 500 frames of 720×1280 take about half a minute. It needs macOS 14 or newer and the Xcode command line tools.
+
+```bash
+python3 tools/draft_matte.py frames masks/person
+python3 tools/draft_matte.py source.mov masks/person --frames 129-278
+```
+
+- The source is a video or a folder of numbered pictures of one size. `--frames 129-278` drafts only these frames. `--first-frame 129` gives the first frame of a video this number.
+- Each mask is a gray PNG in full picture size, named by frame number. White is the foreground, and soft edges stay gray. The folder fits `--protect` of `compare_versions.py`.
+- The masks folder must be new or empty, so masks repaired by hand are never overwritten. If the tool fails half way, no masks folder is left behind.
+
+Results go to `review/MATTE_<masks folder>/`, one level above the folder that holds the masks, or to `--out`: `report.md` and `sheet.jpg`. The sheet shows five evenly spaced frames, with everything that is cut away in pink.
+
+**Reading the result.** Frames where Apple Vision finds nothing get a black mask and are named in the first line. Frames whose white area grows or shrinks by more than 1% of itself from the frame before are listed, because something often appears or disappears there. Fast motion counts as a jump too. If some masks could not be compared, the report says how many pairs were.
+
+**Limits.** Apple Vision looks for the foreground, not for a person, so it can keep a bag or a bottle. In a film of 496 frames the draft matched the outline repaired by hand to 96% on average and 90% at worst, not counting a blanket that only the repaired outline includes. A hair tie was partly missing in half of the frames, most of one side of a chair was missing, and a bag was added in about 56 frames. The jump list found the bag but not the hair tie. In a clip that shows mainly a leg on a bed, nothing was found in 68 of 150 frames.
+
+**Not checked:** whether the foreground is the person, and whether it is complete. Look at every mask you use.

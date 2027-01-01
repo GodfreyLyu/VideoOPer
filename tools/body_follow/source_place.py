@@ -1,22 +1,7 @@
-import re
-from typing import NamedTuple
-
 from shared.errors import Stop
+from shared.picture_place import PicturePlace
 
 LARGEST_HEIGHT_MISMATCH = 0.01
-
-
-class SourcePlace(NamedTuple):
-    left: int
-    top: int
-    width: int
-
-
-def parse_source_place(text):
-    found = re.fullmatch(r"(-?\d+),(-?\d+),(\d+)", text)
-    if not found or not int(found[3]):
-        raise Stop(f"the place of the source must be left,top,width such as 0,400,720, not {text}")
-    return SourcePlace(*map(int, found.groups()))
 
 
 def fill_film(source_size, film_size):
@@ -27,4 +12,4 @@ def fill_film(source_size, film_size):
             f"the source is {source_width}x{source_height} and the film {film_width}x{film_height}. "
             "Say where the source sits in the film with --source-at left,top,width"
         )
-    return SourcePlace(0, 0, film_width)
+    return PicturePlace(0, 0, film_width)

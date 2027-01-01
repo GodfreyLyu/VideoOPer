@@ -3,8 +3,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from shared.errors import Stop
+from shared.picture_size import pictures_of_one_size
 from silent_export.film_check import check_film
-from silent_export.film_pictures import film_size, pictures_of_one_size
+from silent_export.film_pictures import film_size
 from silent_export.h264_encoding import encode_film
 
 

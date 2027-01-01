@@ -23,6 +23,9 @@ class Box(NamedTuple):
     def corners(self):
         return [(self.left, self.top), (self.right, self.top), (self.right, self.bottom), (self.left, self.bottom)]
 
+    def moved(self, right, down):
+        return Box(self.left + right, self.top + down, self.right + right, self.bottom + down)
+
     def is_within(self, outer):
         fits_across = outer.left <= self.left < self.right <= outer.right
         return fits_across and outer.top <= self.top < self.bottom <= outer.bottom
