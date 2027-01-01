@@ -16,18 +16,28 @@ from shared.ffmpeg import (
     read_picture_stream,
     run_ffmpeg,
 )
-from shared.files import sha256_of, unused_path
+from shared.files import require_free_folder, sha256_of, unused_path
 from shared.sound import SAMPLE_RATE, audible_range, write_stereo_wav
 from shared.wording import counted
 
 
-class FilesTest(support.TemporaryFolderTest):
+class FilesTest(support.TemporaryFolderTest, support.StopTest):
     def test_finds_the_next_unused_folder(self):
         wanted = self.folder / "review"
         self.assertEqual(unused_path(wanted), wanted)
         wanted.mkdir()
         (self.folder / "review_02").mkdir()
         self.assertEqual(unused_path(wanted).name, "review_03")
+
+    def test_accepts_only_a_new_or_empty_folder(self):
+        empty, full = self.folder / "empty", self.folder / "full"
+        empty.mkdir()
+        full.mkdir()
+        (full / "mask.png").write_bytes(b"repaired by hand")
+        require_free_folder(empty)
+        require_free_folder(self.folder / "new")
+        for taken in (full, full / "mask.png"):
+            self.assert_stops("is not an empty folder", require_free_folder, taken)
 
     def test_computes_the_checksum_of_a_large_file(self):
         content = b"0123456789" * 200_000
@@ -60,7 +70,7 @@ class FfmpegTest(support.TemporaryFolderTest, support.StopTest):
     def test_describes_a_clip(self):
         media = probe_media(support.PROJECT_FOLDER / support.small_clip("one_second_sound.mp4", seconds=1, sound=True))
         untagged = {"range": None, "matrix": None, "primaries": None, "transfer": None}
-        expected = {"codec": "h264", "size": [90, 160], "fps": 24.0, "pix": "yuv420p", "colors": untagged}
+        expected = {"codec": "h264", "size": [90, 160], "fps": 24.0, "pix": "yuv420p", "sar": "1:1", "colors": untagged}
         self.assertEqual(media["video"], expected)
         self.assertEqual(media["sound_streams"], 1)
         self.assertAlmostEqual(media["duration"], 1, delta=0.1)

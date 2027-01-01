@@ -2,8 +2,10 @@ import os
 import re
 import shutil
 import subprocess
+from fractions import Fraction
 from functools import cache
 from pathlib import Path
+from typing import NamedTuple
 
 from shared.errors import Stop
 
@@ -12,6 +14,19 @@ PIXEL_FORMAT_AT_THE_END = r", ([a-z]\w*)(?:\((.*)\))?$"
 COLOR_RANGES = ("tv", "pc")
 FIELD_ORDERS = ("progressive", "top", "bottom")
 UNKNOWN_COLORS = ("unknown", "reserved", "unspecified")
+
+
+class FrameTicks(NamedTuple):
+    time_base: Fraction
+    times: list
+    durations: list
+    size: tuple = None
+
+    def shown_for(self, frame):
+        if frame + 1 == len(self.times):
+            return self.durations[frame]
+        time, following = self.times[frame : frame + 2]
+        return None if time is None or following is None else following - time
 
 
 @cache
@@ -87,11 +102,13 @@ def read_picture_stream(description):
         return None
     size, pixel_format, details = read_size_and_pixel_format(lines[0])
     frame_rate = re.search(r"([\d.]+) fps", lines[0])
+    sample_shapes = re.findall(r"SAR (\d+:\d+)", lines[0])
     return {
         "codec": re.search(r"Video: (\w+)", lines[0])[1],
         "size": size,
         "fps": float(frame_rate[1]) if frame_rate else None,
         "pix": pixel_format,
+        "sar": sample_shapes[-1] if sample_shapes else None,
         "colors": read_color_tags(details),
     }
 
@@ -114,7 +131,7 @@ def last_frame_number(messages):
 
 
 def read_frame_time(time, time_base):
-    return None if time == "NOPTS" else int(time) * time_base
+    return None if time is None else time * time_base
 
 
 def file_version(path):
@@ -131,20 +148,52 @@ def frame_times_of_version(version):
     return tuple(decode_frame_times(version[0]))
 
 
-def decode_frame_times(path):
+def read_ticks(text):
+    return None if text == "NOPTS" else int(text)
+
+
+def read_frame_durations(messages, frame_count):
+    durations = [read_ticks(text) or None for text in re.findall(r" duration:\s*(\S+) duration_time", messages)]
+    return durations if len(durations) == frame_count else [None] * frame_count
+
+
+def read_delivered_size(messages):
+    found = re.search(r" s:(\d+)x(\d+) ", messages)
+    return (int(found[1]), int(found[2])) if found else None
+
+
+def read_frame_ticks(path):
     """Lets FFmpeg decode the picture and report the time of every frame it delivers, in that order."""
     report = ("-map", "0:v:0", "-fps_mode", "passthrough", "-vf", "showinfo=checksum=0", "-f", "null", "-")
     process = call_ffmpeg("-copyts", "-i", path, *report)
     messages = process.stderr.decode(errors="replace")
-    if process.returncode:
+    time_base = re.search(r"config in time_base: (\d+/\d+)", messages)
+    if process.returncode or not time_base:
         raise Stop("FFmpeg failed: " + messages[-600:])
-    numerator, denominator = map(int, re.search(r"config in time_base: (\d+)/(\d+)", messages).groups())
-    return [read_frame_time(time, numerator / denominator) for time in re.findall(r" pts:\s*(\S+)", messages)]
+    times = [read_ticks(text) for text in re.findall(r" pts:\s*(\S+)", messages)]
+    durations = read_frame_durations(messages, len(times))
+    return FrameTicks(Fraction(time_base[1]), times, durations, read_delivered_size(messages))
 
 
-def decode_and_count_frames(path):
-    """Lets FFmpeg decode the picture and the sound once, count the pictures and stop at the first error."""
-    streams = ("-map", "0:v:0", "-map", "0:a?", "-fps_mode", "passthrough")
+@cache
+def ticks_of_version(version):
+    return read_frame_ticks(version[0])
+
+
+def delivered_picture_size(path):
+    """Asks FFmpeg for the size of the pictures it delivers, turned as the rotation flag of a phone video says."""
+    return ticks_of_version(file_version(path)).size
+
+
+def decode_frame_times(path):
+    ticks = ticks_of_version(file_version(path))
+    return [read_frame_time(time, float(ticks.time_base)) for time in ticks.times]
+
+
+def decode_and_count_frames(path, with_sound=True):
+    """Lets FFmpeg decode the picture and, if wanted, the sound once, count the pictures and stop at the first error."""
+    sound = ("-map", "0:a?") if with_sound else ()
+    streams = ("-map", "0:v:0", *sound, "-fps_mode", "passthrough", "-enc_time_base:v", "demux")
     process = call_ffmpeg("-v", "error", "-xerror", "-i", path, *streams, "-progress", "pipe:1", "-f", "null", "-")
     frames = last_frame_number(process.stdout)
     return frames, process.returncode == 0 and not process.stderr

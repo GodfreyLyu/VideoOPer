@@ -4,12 +4,12 @@ import threading
 import numpy as np
 
 from shared.errors import Stop
-from vision.apple_vision import read_descriptions, vision_program
+from vision.apple_vision import SOURCE, read_descriptions, vision_program
 
 
 def start_vision(what, width, height):
     """Starts Apple Vision, which reads raw RGB frames from a pipe until the pipe is closed."""
-    command = [vision_program(), what, "--raw", f"{width}x{height}"]
+    command = [vision_program(SOURCE), what, "--raw", f"{width}x{height}"]
     return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
 

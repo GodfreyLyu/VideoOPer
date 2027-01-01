@@ -54,6 +54,9 @@ DEFAULTS = {
         "lips_match": 0.5,
         "lips_lag_s": 0.10,
     },
+    "versions": {"encoded_difference": 12},
+    "follow": {"distance_px": 7, "predicted_px": 20},
+    "outline": {"area_px": 45, "change": 110, "motion": 0.7},
     "lips": {
         "least_match": 0.3,
         "second_peak_ratio": 1.5,

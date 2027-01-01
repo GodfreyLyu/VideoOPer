@@ -1,3 +1,5 @@
+import os
+import subprocess
 from unittest import mock
 
 import cv2
@@ -52,3 +54,54 @@ class RawFramesTest(support.TemporaryFolderTest):
             self.assertNotEqual(people_locator.cache_file("clip one"), first)
         with mock.patch.object(people_locator, "ffmpeg_version", return_value="ffmpeg version 99.0"):
             self.assertNotEqual(people_locator.cache_file("clip one"), first)
+
+
+class VisionProgramTest(support.TemporaryFolderTest, support.StopTest):
+    def setUp(self):
+        from vision import apple_vision
+
+        super().setUp()
+        self.vision = apple_vision
+        self.source = self.folder / "greeting.swift"
+        self.build_folder = self.folder / "build"
+        replaced = mock.patch.object(apple_vision, "BUILD_FOLDER", self.build_folder)
+        replaced.start()
+        self.addCleanup(replaced.stop)
+        self.addCleanup(apple_vision.vision_program.cache_clear)
+
+    def test_says_what_is_needed_without_apple_vision(self):
+        with mock.patch.object(self.vision, "vision_is_available", return_value=False):
+            self.assert_stops("needs macOS", self.vision.vision_program, self.source)
+
+    def test_compiles_each_program_once_and_again_after_a_change(self):
+        compiled = []
+
+        def compile_program(source, program):
+            compiled.append(program.name)
+            program.parent.mkdir(exist_ok=True)
+            program.touch()
+
+        other = self.folder / "farewell.swift"
+        self.source.touch()
+        other.touch()
+        with (
+            mock.patch.object(self.vision, "compile_program", compile_program),
+            mock.patch.object(self.vision, "vision_is_available", return_value=True),
+        ):
+            for source in (self.source, self.source, other):
+                self.vision.vision_program.cache_clear()
+                self.vision.vision_program(source)
+            self.assertEqual(compiled, ["greeting", "farewell"])
+            os.utime(self.source, (2**31, 2**31))
+            self.vision.vision_program.cache_clear()
+            self.vision.vision_program(self.source)
+        self.assertEqual(compiled, ["greeting", "farewell", "greeting"])
+
+    @support.needs_apple_vision
+    def test_runs_what_it_compiled_and_names_a_broken_source(self):
+        self.source.write_text('print("good morning")', encoding="utf-8")
+        program = self.vision.vision_program(self.source)
+        self.assertEqual(subprocess.run([program], capture_output=True, text=True).stdout, "good morning\n")
+        broken = self.folder / "broken.swift"
+        broken.write_text("let", encoding="utf-8")
+        self.assert_stops("broken.swift did not compile", self.vision.vision_program, broken)

@@ -10,21 +10,21 @@ from shared.errors import Stop
 from shared.project_config import TOOLS_FOLDER
 
 SOURCE = Path(__file__).with_name("apple_vision.swift")
-PROGRAM = TOOLS_FOLDER / ".build" / "apple_vision"
+BUILD_FOLDER = TOOLS_FOLDER / ".build"
 
 
-def is_up_to_date(program):
-    return program.exists() and program.stat().st_mtime >= SOURCE.stat().st_mtime
+def is_up_to_date(program, source):
+    return program.exists() and program.stat().st_mtime >= source.stat().st_mtime
 
 
-def compile_program():
-    """Compiles apple_vision.swift with swiftc from the Xcode command line tools."""
-    PROGRAM.parent.mkdir(exist_ok=True)
-    unfinished = PROGRAM.with_suffix(f".{os.getpid()}")
-    process = subprocess.run(["swiftc", "-O", str(SOURCE), "-o", str(unfinished)], capture_output=True, text=True)
+def compile_program(source, program):
+    """Compiles a Swift file with swiftc from the Xcode command line tools."""
+    program.parent.mkdir(exist_ok=True)
+    unfinished = program.with_suffix(f".{os.getpid()}")
+    process = subprocess.run(["swiftc", "-O", str(source), "-o", str(unfinished)], capture_output=True, text=True)
     if process.returncode:
-        raise Stop(f"{SOURCE.name} did not compile: {process.stderr[-400:]}")
-    os.replace(unfinished, PROGRAM)
+        raise Stop(f"{source.name} did not compile: {process.stderr[-400:]}")
+    os.replace(unfinished, program)
 
 
 def vision_is_available():
@@ -32,15 +32,16 @@ def vision_is_available():
 
 
 @cache
-def vision_program():
+def vision_program(source):
     if not vision_is_available():
         raise Stop(
-            "hands, faces and bodies are located with Apple's Vision framework, which needs macOS "
+            "hands, faces, bodies and the foreground are found with Apple's Vision framework, which needs macOS "
             "and the Xcode command line tools (xcode-select --install)"
         )
-    if not is_up_to_date(PROGRAM):
-        compile_program()
-    return str(PROGRAM)
+    program = BUILD_FOLDER / source.stem
+    if not is_up_to_date(program, source):
+        compile_program(source, program)
+    return str(program)
 
 
 def read_descriptions(output, count):
@@ -52,7 +53,7 @@ def read_descriptions(output, count):
 
 def describe_images(what, images):
     """Runs Apple Vision once over all images and returns one description per image."""
-    command = [vision_program(), what, *map(str, images)]
+    command = [vision_program(SOURCE), what, *map(str, images)]
     return read_descriptions(subprocess.run(command, capture_output=True).stdout, len(images))
 
 
