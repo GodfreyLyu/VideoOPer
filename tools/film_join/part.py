@@ -37,9 +37,10 @@ def check_part_items(settings):
 
 def probe_clip(path, file):
     media = probe_media(path)
-    if not media["video"]:
+    size = media["video"] and delivered_picture_size(path)
+    if not size:
         raise Stop(f"{file} has no picture")
-    width, height = delivered_picture_size(path)
+    width, height = size
     if abs(width / height - WIDTH / HEIGHT) > 0.01:
         raise Stop(f"{file} is {width}x{height}, not 9:16")
     return media

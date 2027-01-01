@@ -12,7 +12,7 @@ class VideoPictures:
     def __init__(self, path, first_number):
         self.path = Path(path)
         self.video = probe_media(path)["video"]
-        if not self.video:
+        if not self.video or not list_frame_times(path):
             raise Stop(f"{path} has no picture")
         self.first_number = first_number
         self.frame_times = list_frame_times(path)

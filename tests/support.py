@@ -82,6 +82,16 @@ def small_clip(name="clip.mp4", seconds=2, frame_rate=24, size="90x160", sound=F
     return name
 
 
+def clip_without_frames(name):
+    """Lets FFmpeg copy a clip without its key frames, so that no frame can be decoded."""
+    from shared.ffmpeg import run_ffmpeg
+
+    run_ffmpeg(
+        "-i", PROJECT_FOLDER / small_clip(), "-c", "copy", "-bsf:v", "noise=drop=key", "-y", PROJECT_FOLDER / name
+    )
+    return name
+
+
 def turn_clip(clip, turned, degrees):
     """Lets FFmpeg copy a clip with a rotation flag that says to turn it, as a phone does."""
     from shared.ffmpeg import run_ffmpeg

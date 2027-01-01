@@ -275,6 +275,10 @@ class VideoTest(VersionTest):
         run_ffmpeg("-f", "lavfi", "-i", "sine=duration=0.1", sound)
         self.assert_stops("has no picture", VideoPictures, sound, 0)
 
+    def test_stops_on_a_video_without_a_frame(self):
+        damaged = support.PROJECT_FOLDER / support.clip_without_frames("damaged.mp4")
+        self.assert_stops("has no picture", VideoPictures, damaged, 0)
+
 
 class FrameChoiceTest(support.unittest.TestCase):
     def changes(self, whole, protected=()):

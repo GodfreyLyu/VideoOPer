@@ -83,6 +83,10 @@ class TimelineTest(support.StopTest):
             (lambda film: film["parts"][0].update(ease_s=0.2), "the first part has nothing before it"),
             (lambda film: film["parts"][1].update(file=support.small_clip("wide.mp4", size="160x90")), "not 9:16"),
             (lambda film: film["parts"][1].update(file="missing.mp4"), "cannot find the file"),
+            (
+                lambda film: film["parts"][1].update(file=support.clip_without_frames("lost.mp4")),
+                "lost.mp4 has no picture",
+            ),
         ]
         for change, message in mistakes:
             with self.subTest(message):
