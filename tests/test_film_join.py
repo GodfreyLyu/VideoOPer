@@ -42,6 +42,12 @@ def two_clips_with_source():
     return config
 
 
+def turned_clip(name, size):
+    stored = support.PROJECT_FOLDER / support.small_clip(f"stored_{name}", size=size)
+    support.turn_clip(stored, support.PROJECT_FOLDER / name, 90)
+    return name
+
+
 def changed(config, change):
     config = copy.deepcopy(config)
     change(config)
@@ -81,6 +87,13 @@ class TimelineTest(support.StopTest):
         for change, message in mistakes:
             with self.subTest(message):
                 self.assert_stops(message, Film, changed(two_clips(), change))
+
+    def test_judges_a_turned_clip_by_the_picture_it_shows(self):
+        config = two_clips()
+        config["parts"][1]["file"] = turned_clip("turned_upright.mp4", "160x90")
+        Film(config)
+        config["parts"][1]["file"] = turned_clip("turned_wide.mp4", "90x160")
+        self.assert_stops("turned_wide.mp4 is 160x90, not 9:16", Film, config)
 
     def test_checks_parts_that_follow_the_source(self):
         mistakes = [

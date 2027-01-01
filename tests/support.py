@@ -82,6 +82,13 @@ def small_clip(name="clip.mp4", seconds=2, frame_rate=24, size="90x160", sound=F
     return name
 
 
+def turn_clip(clip, turned, degrees):
+    """Lets FFmpeg copy a clip with a rotation flag that says to turn it, as a phone does."""
+    from shared.ffmpeg import run_ffmpeg
+
+    run_ffmpeg("-display_rotation", degrees, "-i", clip, "-c", "copy", "-y", turned)
+
+
 class TemporaryFolderTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="videooper_test_", dir=SCRATCH)
