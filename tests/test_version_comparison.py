@@ -253,10 +253,10 @@ class VideoTest(VersionTest):
         self.assertEqual(found, [set(), {132}])
 
     def rotated_clip(self, degrees):
-        """Lets FFmpeg write a clip whose rotation flag says to turn it, as a phone does."""
+        """Lets FFmpeg write a clip and turns it."""
         upright, turned = self.folder / "upright.mp4", self.folder / f"turned_{degrees}.mp4"
         run_ffmpeg("-f", "lavfi", "-i", "testsrc=size=96x64:rate=10:duration=1", "-pix_fmt", "yuv420p", "-y", upright)
-        run_ffmpeg("-display_rotation", degrees, "-i", upright, "-c", "copy", turned)
+        support.turn_clip(upright, turned, degrees)
         return turned
 
     def test_reads_a_turned_video_like_split_video(self):
@@ -274,6 +274,10 @@ class VideoTest(VersionTest):
         sound = self.folder / "tone.wav"
         run_ffmpeg("-f", "lavfi", "-i", "sine=duration=0.1", sound)
         self.assert_stops("has no picture", VideoPictures, sound, 0)
+
+    def test_stops_on_a_video_without_a_frame(self):
+        damaged = support.PROJECT_FOLDER / support.clip_without_frames("damaged.mp4")
+        self.assert_stops("has no picture", VideoPictures, damaged, 0)
 
 
 class FrameChoiceTest(support.unittest.TestCase):

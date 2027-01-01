@@ -3,16 +3,24 @@ from episode_pack.dialogue_tracks import load_dialogue
 from episode_pack.pack_config import file_in_project
 from episode_pack.project_files import collect_project_files
 from shared.errors import Stop
-from shared.ffmpeg import decode_and_count_frames, probe_media
+from shared.ffmpeg import decode_and_count_frames, has_rotation_flag, probe_media
 from shared.project_config import CONFIG
 
 BT709_OR_UNTAGGED = {"matrix": ("bt709", None), "range": ("tv", None)}
 
 
+def refuse_rotation_flag(path):
+    if has_rotation_flag(path):
+        raise Stop(
+            f"{path.name} has a rotation flag that turns or mirrors the picture, and some players ignore it. "
+            "Export the picture again without the flag"
+        )
+
+
 def check_picture_format(media):
     video = media["video"]
     width, height = CONFIG["size"]
-    if not video or video["codec"] != "h264" or video["size"] != CONFIG["size"] or video["pix"] != "yuv420p":
+    if video["codec"] != "h264" or video["size"] != CONFIG["size"] or video["pix"] != "yuv420p":
         raise Stop(f"the final picture must be {width}x{height} H.264 yuv420p, not {video}")
     if media["duration"] is None or not video["fps"]:
         raise Stop("cannot read the duration or frame rate of the picture")
@@ -28,8 +36,13 @@ def check_picture_colors(colors):
 def load_picture(config):
     path = file_in_project(config.picture)
     media = probe_media(path)
+    if not media["video"]:
+        raise Stop(f"{path.name} has no picture")
+    refuse_rotation_flag(path)
     check_picture_format(media)
     frames, decodes_cleanly = decode_and_count_frames(path)
+    if not frames:
+        raise Stop(f"{path.name} has no picture")
     picture = Picture(path, media["video"]["fps"], frames, bool(media["sound_streams"]), media["video"])
     if abs(picture.seconds - media["duration"]) > 1.5 / picture.frame_rate:
         raise Stop(

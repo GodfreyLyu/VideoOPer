@@ -5,7 +5,7 @@ import numpy as np
 from film_join.film_size import HEIGHT, WIDTH
 from film_join.frame_adjustments import adjust_position, read_gain_steps
 from shared.errors import Stop
-from shared.ffmpeg import list_frame_times, probe_media
+from shared.ffmpeg import delivered_picture_size, list_frame_times, probe_media
 from shared.files import sha256_of
 from shared.project_config import PROJECT_FOLDER
 
@@ -37,9 +37,10 @@ def check_part_items(settings):
 
 def probe_clip(path, file):
     media = probe_media(path)
-    if not media["video"]:
+    size = media["video"] and delivered_picture_size(path)
+    if not size:
         raise Stop(f"{file} has no picture")
-    width, height = media["video"]["size"]
+    width, height = size
     if abs(width / height - WIDTH / HEIGHT) > 0.01:
         raise Stop(f"{file} is {width}x{height}, not 9:16")
     return media

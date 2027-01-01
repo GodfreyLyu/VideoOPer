@@ -20,12 +20,13 @@ from silent_export.film_pictures import film_frame_numbers
 from silent_export.film_times import FilmTimes, parse_frame_rate, times_at_frame_rate, times_of_source
 from silent_export.frame_names import name_frames
 from silent_export.h264_encoding import encode_film
+from silent_export.report import report_lines
 
 WIDTH, HEIGHT = 64, 96
 RULE = DifferenceRule(is_exact=False)
 UNEVEN_TIMES = "100+N*20-gte(N\\,3)-gte(N\\,8)"
 TO_BT601 = RGB_TO_BT709.replace("out_color_matrix=bt709", "out_color_matrix=bt601")
-SQUARE_STREAM = {"codec": "h264", "pix": "yuv420p", "size": [WIDTH, HEIGHT], "sar": "1:1"}
+SQUARE_STREAM = {"codec": "h264", "pix": "yuv420p", "size": (WIDTH, HEIGHT), "sar": "1:1"}
 BT709 = {"range": "tv", "matrix": "bt709", "primaries": "bt709", "transfer": "bt709"}
 USUAL_TAGS = {"major_brand", "minor_version", "compatible_brands", "encoder", "handler_name", "vendor_id"}
 
@@ -34,6 +35,14 @@ def moving_picture(number):
     texture = cv2.resize(np.random.default_rng(3).integers(40, 200, (12, 8), np.uint8), (WIDTH, HEIGHT))
     picture = cv2.cvtColor(cv2.GaussianBlur(texture, (0, 0), 2), cv2.COLOR_GRAY2BGR)
     return np.roll(picture, 5 * number, 1)
+
+
+def lying_picture(number):
+    return moving_picture(number).transpose(1, 0, 2)
+
+
+def turned_left(picture):
+    return lambda number: np.rot90(picture(number))
 
 
 def slowly_moving_picture(number):
@@ -241,6 +250,39 @@ class CheckTest(FilmTest):
         run_ffmpeg("-i", film, "-c", "copy", "-aspect", "2:1", wide)
         self.assertEqual(self.check(wide, pictures, self.times).problems, ["the pixels are not square: SAR 3:1"])
 
+    def test_compares_a_turned_film_with_the_pictures_it_shows(self):
+        for name, stored_picture in (("lying", lying_picture), ("upright", moving_picture)):
+            with self.subTest(name):
+                stored = write_pictures(self.folder / f"stored_{name}", range(8), stored_picture)
+                shown = write_pictures(self.folder / f"shown_{name}", range(8), turned_left(stored_picture))
+                turned = self.folder / f"turned_{name}.mp4"
+                support.turn_clip(self.export(stored, self.times, name=f"{name}.mp4"), turned, 90)
+                self.assertEqual(self.check(turned, shown, self.times).problems, [])
+                swap_pictures(shown, 3, 4)
+                self.assertEqual(self.check(turned, shown, self.times).pictures.different_frames, [3, 4])
+
+    def test_refuses_a_film_that_shows_another_shape_than_it_stores(self):
+        pictures = write_pictures(self.folder / "pictures", range(8))
+        turned = self.folder / "turned.mp4"
+        support.turn_clip(self.export(pictures, self.times), turned, 90)
+        result = self.check(turned, pictures, self.times)
+        self.assertEqual(result.problems, ["the size is 96x64, the pictures are 64x96"])
+        report = "\n".join(report_lines(result))
+        self.assertIn("No frame was compared with its picture", report)
+        self.assertNotIn("Largest difference", report)
+
+    def test_stops_at_a_film_without_a_video_stream(self):
+        """Lets FFmpeg write a file that holds only sound."""
+        pictures = write_pictures(self.folder / "pictures", range(8))
+        film = self.folder / "sound.mp4"
+        run_ffmpeg("-f", "lavfi", "-i", "sine=duration=0.1", film)
+        self.assert_stops("finds no picture", self.check, film, pictures, self.times)
+
+    def test_stops_at_a_film_without_frames(self):
+        pictures = write_pictures(self.folder / "pictures", range(8))
+        film = support.PROJECT_FOLDER / support.clip_without_frames("no_frames.mp4")
+        self.assert_stops("finds no picture", self.check, film, pictures, self.times)
+
     def test_reports_a_film_that_does_not_decode_cleanly(self):
         pictures = write_pictures(self.folder / "pictures", range(8))
         film = self.export(pictures, self.times)
@@ -254,7 +296,7 @@ class CheckTest(FilmTest):
             ({"codec": "hevc"}, 0, "the codec is hevc"),
             ({"pix": "yuv444p"}, 0, "the pixel format is yuv444p"),
             ({"colors": BT709 | {"transfer": None}}, 0, "transfer unknown"),
-            ({"size": [WIDTH, WIDTH]}, 0, "the size is 64x64, the pictures are 64x96"),
+            ({"size": (WIDTH, WIDTH)}, 0, "the size is 64x64, the pictures are 64x96"),
             ({"sar": "2:1"}, 0, "the pixels are not square"),
             ({}, 1, "the film has sound"),
         )

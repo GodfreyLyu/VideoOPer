@@ -16,7 +16,7 @@ from clip_check.picture_stability import check_picture_stability
 from clip_check.report import report_lines
 from clip_check.suspects import Suspects
 from shared.errors import Stop
-from shared.ffmpeg import probe_media
+from shared.ffmpeg import delivered_picture_size, probe_media
 from shared.files import sha256_of, unused_path, write_and_print_report, write_json
 from shared.missing_values import missing_values_allowed
 from shared.measuring_canvas import CANVAS_HEIGHT, CANVAS_WIDTH
@@ -107,7 +107,7 @@ def describe_input(path, media, clip):
     return {
         "clip": path_in_project(path),
         "clip_sha256": sha256_of(path),
-        "clip_info": media["video"],
+        "clip_info": media["video"] | {"size": delivered_picture_size(path)},
         "clip_frames": clip.count,
         "clip_duration_s": media["duration"],
     }

@@ -9,7 +9,7 @@ import support
 
 from clip_check.background_match import compare_with_approved
 from clip_check.clip_frames import JOINTS, WRISTS, ClipFrames, open_clip, read_half_size_frames
-from clip_check.command_line import choose_source_interval, compare_body
+from clip_check.command_line import choose_source_interval, compare_body, describe_input
 from clip_check.framing import check_framing, find_black_edges
 from clip_check.hand_area import find_hand_area, parse_hand_area
 from clip_check.hand_position import compare_hand_position, pair_wrists
@@ -19,6 +19,7 @@ from clip_check.person_size import compare_person_size
 from clip_check.picture_stability import find_flashes, find_freezes, find_jumps, find_pops
 from clip_check.report import describe_alignment, describe_lips
 from clip_check.suspects import Suspects, flagged_ranges
+from shared.ffmpeg import probe_media
 from shared.missing_values import missing_values_allowed
 
 FRAME_RATE = 24
@@ -84,6 +85,12 @@ class ClipPicturesTest(support.StopTest):
     def test_stops_when_the_interval_holds_no_frames(self):
         empty = open_clip(self.path, (5, 6))
         self.assert_stops("has only 0 frames", read_half_size_frames, empty, mock.Mock())
+
+    def test_names_the_size_that_a_turned_clip_shows(self):
+        turned = self.path.with_name("turned.mp4")
+        support.turn_clip(self.path, turned, 90)
+        described = describe_input(turned, probe_media(turned), SimpleNamespace(count=48))
+        self.assertEqual(described["clip_info"]["size"], (160, 90))
 
     def test_decodes_full_size_pictures_again_when_asked(self):
         video = open_clip(self.path)

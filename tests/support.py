@@ -82,6 +82,22 @@ def small_clip(name="clip.mp4", seconds=2, frame_rate=24, size="90x160", sound=F
     return name
 
 
+def clip_without_frames(name, size="90x160"):
+    """Lets FFmpeg copy a clip without its key frames, so that no frame can be decoded."""
+    from shared.ffmpeg import run_ffmpeg
+
+    clip = PROJECT_FOLDER / small_clip(f"whole_{size}.mp4", size=size)
+    run_ffmpeg("-i", clip, "-c", "copy", "-bsf:v", "noise=drop=key", "-y", PROJECT_FOLDER / name)
+    return name
+
+
+def turn_clip(clip, turned, degrees):
+    """Lets FFmpeg copy a clip with a rotation flag that says to turn it, as a phone does."""
+    from shared.ffmpeg import run_ffmpeg
+
+    run_ffmpeg("-display_rotation", degrees, "-i", clip, "-c", "copy", "-y", turned)
+
+
 class TemporaryFolderTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="videooper_test_", dir=SCRATCH)

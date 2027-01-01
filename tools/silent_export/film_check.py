@@ -16,7 +16,7 @@ WANTED_COLORS = {"range": "tv", "matrix": "bt709", "primaries": "bt709", "transf
 @dataclass(frozen=True)
 class FilmCheck:
     film: Path
-    size: list
+    size: tuple
     numbers: list
     times: FilmTimes
     frame_count: int
@@ -37,7 +37,7 @@ def check_stream(media, size):
         (video["codec"] == "h264", f"the codec is {video['codec']}, not h264"),
         (video["pix"] == "yuv420p", f"the pixel format is {video['pix']}, not yuv420p"),
         (video["colors"] == WANTED_COLORS, f"the color tags are not BT.709: {describe_colors(video['colors'])}"),
-        (tuple(video["size"]) == size, "the size is {}x{}, the pictures are {}x{}".format(*video["size"], *size)),
+        (video["size"] == size, "the size is {}x{}, the pictures are {}x{}".format(*video["size"], *size)),
         (video["sar"] in (None, "1:1"), f"the pixels are not square: SAR {video['sar']}"),
         (not media["sound_streams"], "the film has sound"),
     ]
@@ -64,8 +64,7 @@ def wrong_frames(numbers, found, time_base, wanted, timescale):
     ]
 
 
-def check_times(film, numbers, times):
-    ticks = read_frame_ticks(film)
+def check_times(ticks, numbers, times):
     shown = [ticks.shown_for(frame) for frame in range(len(ticks.times))]
     starts = wrong_frames(numbers, ticks.times, ticks.time_base, times.starts, times.timescale)
     lengths = wrong_frames(numbers, shown, ticks.time_base, times.durations, times.timescale)
@@ -88,13 +87,20 @@ def check_pictures(match, largest_allowed):
     return problems
 
 
-def check_film(film, pictures, numbers, times, rule):
+def read_film(film):
     media = probe_media(film)
-    if not media["video"]:
+    ticks = media["video"] and read_frame_ticks(film)
+    if not ticks or not ticks.size:
         raise Stop(f"FFmpeg finds no picture in {film}")
+    media["video"]["size"] = ticks.size
+    return media, ticks
+
+
+def check_film(film, pictures, numbers, times, rule):
+    media, ticks = read_film(film)
     size = film_size(pictures, numbers[0])
     frame_count, decoding_problems = check_decoding(film, len(numbers))
-    wrong_starts, wrong_lengths, time_problems = check_times(film, numbers, times)
+    wrong_starts, wrong_lengths, time_problems = check_times(ticks, numbers, times)
     match = match_pictures(film, media["video"], pictures, numbers, size, rule)
     problems = [*check_stream(media, size), *decoding_problems, *time_problems]
     problems += check_pictures(match, rule.largest_allowed)

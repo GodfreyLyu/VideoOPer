@@ -32,6 +32,8 @@ def describe_film(result):
 
 def describe_pictures(result):
     match = result.pictures
+    if match.largest_difference is None:
+        return ["- No frame was compared with its picture"]
     return [
         f"- Largest difference from a picture as yuv420p can show it: {match.largest_difference:g} levels in "
         f"frame {match.worst_frame}, averaged over blocks of 16x16 pixels, {result.largest_allowed:g} allowed"

@@ -185,6 +185,33 @@ class PictureTest(support.StopTest):
     def test_refuses_another_size(self):
         self.assert_stops("must be 720x1280 H.264", load_picture, pack_config(picture=support.small_clip()))
 
+    def assert_refuses_flag(self, stored_size, *flag):
+        """Lets FFmpeg copy a clip with a flag that turns or mirrors the picture."""
+        clip = support.PROJECT_FOLDER / support.small_clip(f"stored_{stored_size}.mp4", size=stored_size)
+        run_ffmpeg(*flag, "-i", clip, "-c", "copy", "-y", clip.with_name("flagged.mp4"))
+        self.assert_stops("flagged.mp4 has a rotation flag", load_picture, pack_config(picture="flagged.mp4"))
+
+    def test_refuses_a_flag_that_turns_or_mirrors_the_picture(self):
+        for flag in (("-display_rotation", 90), ("-display_rotation", 180), ("-display_hflip",), ("-display_vflip",)):
+            with self.subTest(flag):
+                self.assert_refuses_flag("720x1280", *flag)
+        self.assert_refuses_flag("1280x720", "-display_rotation", 90)
+
+    def test_refuses_a_flag_inside_the_h264_stream(self):
+        """Lets FFmpeg write the flag into the encoded picture instead of the file."""
+        clip = support.PROJECT_FOLDER / support.small_clip("plain.mp4", size="720x1280")
+        flag = ("-bsf:v", "h264_metadata=display_orientation=insert:rotate=180")
+        run_ffmpeg("-i", clip, "-c", "copy", *flag, "-y", clip.with_name("flag_in_stream.mp4"))
+        self.assert_stops("has a rotation flag", load_picture, pack_config(picture="flag_in_stream.mp4"))
+
+    def test_refuses_a_film_without_a_picture(self):
+        for name in (
+            support.clip_without_frames("no_frames.mp4", size="720x1280"),
+            write_track("sound.wav", tone_track(0, 1)),
+        ):
+            with self.subTest(name):
+                self.assert_stops(f"{name} has no picture", load_picture, pack_config(picture=name))
+
     def test_needs_bt709_colors(self):
         for matrix, color_range in (("bt709", "tv"), (None, None), ("bt709", None)):
             check_picture_colors(UNTAGGED | {"matrix": matrix, "range": color_range})
